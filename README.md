@@ -1,87 +1,41 @@
-# LoL Account Manager (Local MVP)
+# League Desk · LoL Account Manager
 
-Local desktop app for managing multiple League of Legends accounts with Riot API sync, built with:
-- Tauri v2 (Rust backend)
-- React + TypeScript + Vite (frontend)
-- SQLite (local storage)
+A Windows desktop manager for your own League of Legends profiles. This branch contains the native Rust preview **0.3.0** alongside the original Tauri application. Both use local storage and have separate databases.
 
-## Implemented MVP Scope
+[Guide en français](native/README.fr.md) · [Native application guide](native/README.md) · [Original app and migration](docs/legacy.md)
 
-- Accounts page with Riot ID cards, SoloQ rank + rank icons, and live status (`In Game`/`Idle`).
-- Account detail page:
-  - Local username/password display.
-  - Show/hide password toggle.
-  - Copy username/password actions.
-  - Riot profile info + manual `Sync now`.
-  - Match history list (20 latest synced matches).
-- Add Account page with duplicate Riot ID protection.
-- Settings page:
-  - Riot API key storage and validation.
-  - Live polling interval and auto-open companion toggle.
-- Companion window (always-on-top):
-  - Shows accounts currently in game.
-  - Shows up to 5 opponents with cached rank information.
+## Run the Rust version
 
-## Riot Region Defaults
+Install stable Rust for Windows x64 with the Visual Studio C++ Build Tools and Windows SDK or a compatible MinGW-w64 toolchain. From the repository root, run the following in PowerShell.
 
-- Platform region: `EUW1`
-- Regional routing: `EUROPE`
-- Rank displayed on cards: `RANKED_SOLO_5x5`
-
-## Commands Implemented (Tauri)
-
-- `settings_get`
-- `settings_upsert`
-- `settings_validate_riot_key`
-- `accounts_list`
-- `accounts_get`
-- `accounts_create`
-- `accounts_update`
-- `accounts_delete`
-- `accounts_sync`
-- `history_list`
-- `live_snapshot`
-- `companion_show`
-- `companion_hide`
-
-## Run (Frontend only)
-
-```bash
-npm install
-npm run dev
+```powershell
+Set-Location native
+cargo test --locked --release
+cargo build --locked --release
+.\target\release\league-desk.exe
 ```
 
-## Run (Full Tauri desktop)
+Use **Add account** for a new profile. If migrating an existing installation, use **Import previous accounts** on the empty dashboard first. Start `play-league.exe` to choose a profile before opening Riot Client. Keep both binaries together. The installers in [release](release/) belong to the legacy app.
 
-Prerequisites on Windows:
-- Rust toolchain via rustup
-- Microsoft Visual Studio Build Tools with C++ + Windows SDK
-- WebView2 Runtime
+## What version 0.3.0 automates
 
-Then:
+| Feature | Behavior |
+| --- | --- |
+| Account selection | Favorites, region-specific profiles, search, number shortcuts, tray menu and League start detection. |
+| Quick launch | Dismisses the picker after handing off to Riot Client for one explicitly selected remembered profile. Riot can reuse its own session. Verify the Riot ID before clicking Play. |
+| Account changes | Shows the chosen account and sign-in options. Sign out and complete authentication in Riot Client when switching. |
+| API key recovery | Checks at startup and hourly, pauses on denied access, optionally opens the developer portal and validates replacements before saving. Riot issues the new key on its website. **Paste & activate** restarts pending sync after validation. |
+| Statistics | Solo Queue rank, recent match history, live companion and post-game refresh. |
+| Storage | Windows user-scoped DPAPI encryption for the native SQLite vault. |
 
-```bash
-npm run tauri:dev
-```
+League Desk cannot verify or swap the active Riot session. [Riot Client controls PC sign-in and launch](https://support.riotgames.com/en-us/riot/client/riot-client-faq). Development keys deactivate every 24 hours. [Riot documents personal keys](https://developer.riotgames.com/docs/portal) for private projects. Keep all keys private.
 
-## Build
+## Repository map
 
-```bash
-npm run build
-npm run tauri:build
-```
+- [native/](native/) holds the Rust application, Cargo lockfile, Windows resource build and tests.
+- [native/src/session.rs](native/src/session.rs) defines profile handoff. [native/src/keys.rs](native/src/keys.rs) manages key validation and recovery.
+- [src/](src/) and [src-tauri/](src-tauri/) contain the original React and Tauri implementation. Follow the [legacy guide](docs/legacy.md) for setup, commands and troubleshooting.
 
-## Debugging / Inspector
+**The legacy app stores credentials and API keys in plain text.** Import leaves the original database untouched. Verify migration before deciding how to secure old files and backups. Never commit databases, logs, login credentials or API keys.
 
-- In dev mode (`npm run tauri:dev`):
-  - Press `F12` or `Ctrl+Shift+I` to open DevTools.
-- In installed app (release):
-  - DevTools are enabled too, use `F12` or `Ctrl+Shift+I`.
-- Backend log file:
-  - `C:\Users\<your-user>\AppData\Local\com.nerua.lolaccountmanager\logs\LoL Account Manager.log`
-
-## Notes
-
-- Credentials are intentionally stored in plain text in local SQLite for this MVP.
-- Opponent rank uses a local cache with a 6-hour TTL to reduce Riot API usage.
-- Internal rate limiting is implemented to handle Riot API limits and `429` backoff.
+This project is independent and is not endorsed by Riot Games. Review [Riot’s developer policies](https://developer.riotgames.com/policies/general) before distribution.

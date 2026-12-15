@@ -1,0 +1,10 @@
+/target/
+/*.exe
+/*.lnk
+*.sqlite*
+*.db*
+.env
+.env.*
+*.log
+*.pem
+*.pfx

@@ -1,0 +1,883 @@
+#![windows_subsystem = "windows"]
+mod clip;
+mod keys;
+mod launcher;
+mod model;
+mod riot;
+mod session;
+mod store;
+mod tray;
+mod ui;
+use iced::{window, Font, Size, Subscription, Task};
+use model::{Account, Data, Live};
+use std::{
+    collections::{HashMap, HashSet},
+    env,
+    path::PathBuf,
+    sync::mpsc::{self, Receiver, Sender},
+    time::{Duration, Instant},
+};
+use store::Store;
+use window::Id;
+
+const REGIONS: &[&str] = &[
+    "EUW1", "EUN1", "NA1", "KR", "BR1", "JP1", "LA1", "LA2", "ME1", "OC1", "RU", "SG2", "TR1",
+    "TW2", "VN2",
+];
+#[derive(Copy, Clone, PartialEq)]
+enum Page {
+    Home,
+    Details,
+    Edit,
+    Settings,
+    Delete,
+    Import,
+}
+#[derive(Copy, Clone, PartialEq)]
+enum Win {
+    Main,
+    Picker,
+    Companion,
+}
+#[derive(Copy, Clone)]
+enum Field {
+    Label,
+    Name,
+    Tag,
+    Region,
+    User,
+    Password,
+    Key,
+    Path,
+    Poll,
+    Search,
+}
+#[derive(Clone)]
+enum Msg {
+    Tick,
+    Open(Win),
+    Closed(Id),
+    Quit,
+    Navigate(Page),
+    Input(Field, String),
+    New,
+    Edit,
+    Save,
+    ConfirmDelete,
+    Favorite(String),
+    Details(String),
+    ToggleWatch(bool),
+    AutoPortal(bool),
+    Remember(String, bool),
+    ToggleLive(bool),
+    ToggleCompanion(bool),
+    ShowPassword(bool),
+    Pick(String),
+    BackToPicker,
+    FinishPick,
+    Copy(String, bool),
+    SaveSettings,
+    Portal,
+    Validate,
+    PasteKey,
+    ClipboardKey(Option<String>),
+    Import,
+    Sync(String),
+    Refresh,
+    Dismiss,
+    Keypress(Id, iced::keyboard::Key),
+    Noop,
+}
+// Messages may contain credentials, so never log their contents.
+impl std::fmt::Debug for Msg {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("UI event")
+    }
+}
+enum ResultMsg {
+    Synced(u64, String, Result<Box<Account>, String>),
+    Key(u64, keys::Purpose, String, Result<(), String>),
+    Live(u64, String, Result<Option<Live>, String>),
+}
+#[derive(Default)]
+struct Preferences {
+    key: String,
+    path: String,
+    poll: String,
+    watch: bool,
+    open_portal: bool,
+    companion: bool,
+}
+impl From<&Data> for Preferences {
+    fn from(d: &Data) -> Self {
+        Self {
+            key: d.api_key.clone(),
+            path: d.client_path.clone(),
+            poll: d.poll_seconds.to_string(),
+            watch: d.watch,
+            open_portal: d.open_portal,
+            companion: d.companion,
+        }
+    }
+}
+struct Desk {
+    store: Store,
+    data: Data,
+    legacy: PathBuf,
+    main: Option<Id>,
+    picker: Option<Id>,
+    companion: Option<Id>,
+    page: Page,
+    selected: String,
+    draft: Account,
+    prefs: Preferences,
+    search: String,
+    reveal: bool,
+    notice: Option<(String, bool, Instant)>,
+    picked: String,
+    events: Receiver<tray::Event>,
+    tx: Sender<ResultMsg>,
+    rx: Receiver<ResultMsg>,
+    syncing: HashSet<String>,
+    validating: bool,
+    key_denied: bool,
+    keys: keys::Checks,
+    resume_sync: HashSet<String>,
+    launch_ready: Instant,
+    live: HashMap<String, Result<Option<Live>, String>>,
+    polling: HashSet<String>,
+    epoch: u64,
+    next_poll: Instant,
+    running: bool,
+    next_watch: Instant,
+    suppress_until: Instant,
+    detected_path: Option<String>,
+}
+fn directory(name: &str) -> Result<PathBuf, String> {
+    env::var_os(name)
+        .map(PathBuf::from)
+        .ok_or_else(|| format!("Windows did not provide {name}."))
+}
+fn start() -> Result<(), String> {
+    let play = env::args_os().any(|a| a == "--play");
+    let events = tray::start(play)?;
+    let store = Store::open(&directory("LOCALAPPDATA")?.join(r"LeagueDesk\vault.sqlite"))?;
+    let legacy =
+        directory("APPDATA")?.join(r"com.nerua.lolaccountmanager\lol-account-manager.sqlite");
+    let mut data = store.load()?;
+    if data.region.is_empty() {
+        data.region = "EUW1".to_string();
+        data.watch = true;
+    }
+    if data.poll_seconds == 0 {
+        data.poll_seconds = 90;
+    }
+    let mut desk = create_desk(store, legacy, data, events);
+    let task = desk.open(if play { Win::Picker } else { Win::Main });
+    iced::daemon(Desk::title, Desk::update, Desk::view)
+        .theme(|_, _| iced::Theme::Dark)
+        .default_font(Font::with_name("Segoe UI"))
+        .subscription(Desk::subscription)
+        .run_with(move || (desk, task))
+        .map_err(|e| e.to_string())
+}
+fn create_desk(store: Store, legacy: PathBuf, data: Data, events: Receiver<tray::Event>) -> Desk {
+    let now = Instant::now();
+    let (tx, rx) = mpsc::channel();
+    Desk {
+        store,
+        legacy,
+        main: None,
+        picker: None,
+        companion: None,
+        page: Page::Home,
+        selected: String::new(),
+        draft: Account::default(),
+        prefs: Preferences::from(&data),
+        search: String::new(),
+        reveal: false,
+        notice: None,
+        picked: String::new(),
+        events,
+        tx,
+        rx,
+        syncing: HashSet::new(),
+        validating: false,
+        key_denied: false,
+        keys: keys::Checks::new(now),
+        resume_sync: HashSet::new(),
+        launch_ready: now,
+        live: HashMap::new(),
+        polling: HashSet::new(),
+        epoch: 0,
+        next_poll: now,
+        running: launcher::is_running(),
+        next_watch: now,
+        suppress_until: now,
+        detected_path: launcher::discover(),
+        data,
+    }
+}
+fn main() {
+    let result = start();
+    clip::clear();
+    tray::stop();
+    if let Err(message) = result {
+        if !message.is_empty() {
+            use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR};
+            let msg: Vec<u16> = message.encode_utf16().chain([0]).collect();
+            unsafe {
+                MessageBoxW(
+                    std::ptr::null_mut(),
+                    msg.as_ptr(),
+                    windows_sys::w!("League Desk"),
+                    MB_ICONERROR,
+                );
+            }
+        }
+    }
+}
+impl Desk {
+    fn title(&self, id: Id) -> String {
+        if self.picker == Some(id) {
+            "Choose account · League Desk"
+        } else if self.companion == Some(id) {
+            "Live companion · League Desk"
+        } else {
+            "League Desk"
+        }
+        .into()
+    }
+    fn subscription(&self) -> Subscription<Msg> {
+        Subscription::batch([
+            iced::time::every(Duration::from_millis(380)).map(|_| Msg::Tick),
+            window::close_events().map(Msg::Closed),
+            iced::event::listen_with(|e, status, id| {
+                if status == iced::event::Status::Ignored {
+                    if let iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
+                        key, ..
+                    }) = e
+                    {
+                        return Some(Msg::Keypress(id, key));
+                    }
+                }
+                None
+            }),
+        ])
+    }
+    fn open(&mut self, win: Win) -> Task<Msg> {
+        let (slot, size, min) = match win {
+            Win::Main => (&mut self.main, (1050., 700.), (860., 550.)),
+            Win::Picker => (&mut self.picker, (508., 536.), (450., 380.)),
+            Win::Companion => (&mut self.companion, (446., 540.), (388., 340.)),
+        };
+        if let Some(id) = *slot {
+            return Task::batch([window::minimize(id, false), window::gain_focus(id)]);
+        }
+        if win == Win::Picker {
+            self.picked.clear();
+        }
+        let icon = window::icon::from_rgba(
+            include_bytes!(concat!(env!("OUT_DIR"), "/icon.rgba")).to_vec(),
+            64,
+            64,
+        )
+        .ok();
+        let (id, task) = window::open(window::Settings {
+            size: Size::new(size.0, size.1),
+            min_size: Some(Size::new(min.0, min.1)),
+            position: window::Position::Centered,
+            icon,
+            level: if win == Win::Main {
+                window::Level::Normal
+            } else {
+                window::Level::AlwaysOnTop
+            },
+            ..Default::default()
+        });
+        *slot = Some(id);
+        task.map(|_| Msg::Noop)
+    }
+    fn notify(&mut self, text: impl Into<String>, error: bool) {
+        self.notice = Some((
+            text.into(),
+            error,
+            Instant::now() + Duration::from_secs(if error { 15 } else { 6 }),
+        ));
+    }
+    fn persist(&mut self, d: Data) -> bool {
+        if let Err(e) = self.store.save(&d) {
+            self.notify(e, true);
+            return false;
+        }
+        self.data = d;
+        true
+    }
+    fn go(&mut self, p: Page) {
+        self.reveal = false;
+        self.page = p;
+        self.notice = None;
+        if p != Page::Edit {
+            self.draft = Account::default();
+        }
+        if p == Page::Settings {
+            self.prefs = Preferences::from(&self.data);
+        }
+    }
+    fn account(&self, id: &str) -> Option<&Account> {
+        self.data.accounts.iter().find(|a| a.id == id)
+    }
+    fn sorted(&self) -> Vec<&Account> {
+        let mut a: Vec<_> = self.data.accounts.iter().collect();
+        a.sort_by_key(|a| (!a.favorite, a.id != self.data.last_id));
+        a
+    }
+    fn refresh(&mut self) {
+        self.next_poll =
+            Instant::now() + Duration::from_secs(self.data.poll_seconds.clamp(15, 300));
+        if self.data.api_key.is_empty() || self.key_denied {
+            return;
+        }
+        let mut list = Vec::new();
+        for a in &self.data.accounts {
+            if a.live_enabled && !a.puuid.is_empty() && self.polling.insert(a.id.clone()) {
+                list.push(Account {
+                    id: a.id.clone(),
+                    puuid: a.puuid.clone(),
+                    region: a.region.clone(),
+                    ..Default::default()
+                });
+            }
+        }
+        if list.is_empty() {
+            return;
+        }
+        let tx = self.tx.clone();
+        let key = self.data.api_key.clone();
+        let epoch = self.epoch;
+        std::thread::spawn(move || {
+            for a in list {
+                let r = riot::live(&key, &a);
+                let denied = r.as_ref().is_err_and(|e| e == riot::DENIED);
+                if tx.send(ResultMsg::Live(epoch, a.id, r)).is_err() || denied {
+                    break;
+                }
+            }
+        });
+    }
+    fn invalidate(&mut self) {
+        self.epoch += 1;
+        self.polling.clear();
+        self.live.clear();
+        self.next_poll = Instant::now();
+    }
+    fn tick(&mut self) -> Task<Msg> {
+        let now = Instant::now();
+        let mut tasks = vec![];
+        if self.notice.as_ref().is_some_and(|n| n.2 < now) {
+            self.notice = None;
+        }
+        while let Ok(event) = self.events.try_recv() {
+            match event {
+                tray::Event::Open => tasks.push(self.open(Win::Main)),
+                tray::Event::Play => tasks.push(self.open(Win::Picker)),
+                tray::Event::Quit => return iced::exit(),
+            }
+        }
+        if now >= self.next_watch && self.data.watch {
+            self.next_watch = now + Duration::from_secs(2);
+            let running = launcher::is_running();
+            if running
+                && !self.running
+                && now >= self.suppress_until
+                && !self.data.accounts.is_empty()
+            {
+                tasks.push(self.open(Win::Picker));
+            }
+            self.running = running;
+        }
+        while let Ok(msg) = self.rx.try_recv() {
+            match msg {
+                ResultMsg::Key(ticket, purpose, key, result) => {
+                    self.finish_key(ticket, purpose, key, result);
+                }
+                ResultMsg::Synced(generation, id, result) => {
+                    if generation != self.keys.generation {
+                        continue;
+                    }
+                    self.syncing.remove(&id);
+                    let mut d = self.data.clone();
+                    if let Some(a) = d.accounts.iter_mut().find(|a| a.id == id) {
+                        match result {
+                            Ok(new) if identity(a) == identity(&new) => {
+                                a.puuid = new.puuid;
+                                a.rank = new.rank;
+                                a.lp = new.lp;
+                                a.matches = new.matches;
+                                a.last_sync = new.last_sync;
+                                let name = a.name.clone();
+                                if self.persist(d) {
+                                    self.notify(format!("{name} synced."), false);
+                                    self.next_poll = now;
+                                }
+                            }
+                            Ok(_) => {}
+                            Err(e) if e == riot::DENIED => {
+                                self.resume_sync.insert(id);
+                                self.deny_key();
+                            }
+                            Err(e) => self.notify(e, true),
+                        }
+                    }
+                }
+                ResultMsg::Live(epoch, id, r) if epoch == self.epoch => {
+                    self.polling.remove(&id);
+                    if r.as_ref().is_err_and(|e| e == riot::DENIED) {
+                        self.deny_key();
+                        continue;
+                    }
+                    let was_live = matches!(self.live.get(&id), Some(Ok(Some(_))));
+                    let now_live = matches!(&r, Ok(Some(_)));
+                    self.live.insert(id.clone(), r);
+                    if !was_live && now_live && self.data.companion && self.companion.is_none() {
+                        tasks.push(self.open(Win::Companion));
+                    }
+                    if was_live && matches!(self.live.get(&id), Some(Ok(None))) {
+                        tasks.push(self.update(Msg::Sync(id)));
+                    }
+                }
+                _ => {}
+            }
+        }
+        if self.keys.due(now)
+            && !self.validating
+            && !self.key_denied
+            && !self.data.api_key.is_empty()
+        {
+            self.check_key(self.data.api_key.clone(), keys::Purpose::Monitor);
+        }
+        if now >= self.next_poll {
+            self.refresh();
+        }
+        Task::batch(tasks)
+    }
+
+    fn update(&mut self, msg: Msg) -> Task<Msg> {
+        match msg {
+            Msg::Noop => {}
+            Msg::Tick => return self.tick(),
+            Msg::Quit => return iced::exit(),
+            Msg::Dismiss => self.notice = None,
+            Msg::Open(w) => return self.open(w),
+            Msg::Closed(id) => {
+                if self.main == Some(id) {
+                    self.main = None;
+                    self.go(Page::Home);
+                    self.prefs = Preferences::from(&self.data);
+                }
+                if self.picker == Some(id) {
+                    self.picker = None;
+                    self.picked.clear();
+                }
+                if self.companion == Some(id) {
+                    self.companion = None;
+                }
+            }
+            Msg::Keypress(id, key) => {
+                use iced::keyboard::{key::Named, Key};
+                if self.picker == Some(id) {
+                    if key == Key::Named(Named::Escape) {
+                        return window::close(id);
+                    }
+                    if !self.picked.is_empty() {
+                        return Task::none();
+                    }
+                    if let Key::Character(ref c) = key {
+                        if let Ok(n @ 1..=9) = c.parse::<usize>() {
+                            if let Some(a) = self.sorted().get(n - 1) {
+                                return self.update(Msg::Pick(a.id.clone()));
+                            }
+                        }
+                    }
+                }
+                if self.main == Some(id) && key == Key::Named(Named::Escape) {
+                    self.go(Page::Home);
+                }
+                if self.main == Some(id) && key == Key::Named(Named::Tab) {
+                    return iced::widget::focus_next();
+                }
+            }
+            Msg::Navigate(page) => {
+                self.go(page);
+                if let Some(id) = self.picker {
+                    return Task::batch([window::close(id), self.open(Win::Main)]);
+                }
+                return self.open(Win::Main);
+            }
+            Msg::Input(f, v) => match f {
+                Field::User => self.draft.username = v,
+                Field::Password => self.draft.password = v,
+                Field::Label => self.draft.label = v,
+                Field::Name => self.draft.name = v,
+                Field::Tag => self.draft.tag = v,
+                Field::Region => self.draft.region = v,
+                Field::Key => {
+                    if self
+                        .keys
+                        .pending
+                        .is_some_and(|p| p != keys::Purpose::Monitor)
+                    {
+                        self.cancel_check();
+                    }
+                    self.prefs.key = v;
+                }
+                Field::Path => self.prefs.path = v,
+                Field::Poll => self.prefs.poll = v,
+                Field::Search => self.search = v,
+            },
+            Msg::New => {
+                self.go(Page::Edit);
+                self.draft = Account {
+                    region: self.data.region.clone(),
+                    live_enabled: true,
+                    ..Default::default()
+                };
+                if let Some(id) = self.picker {
+                    return Task::batch([window::close(id), self.open(Win::Main)]);
+                }
+            }
+            Msg::Edit => {
+                if let Some(a) = self.account(&self.selected).cloned() {
+                    self.draft = a;
+                    self.go(Page::Edit);
+                }
+            }
+            Msg::Save => {
+                let mut d = self.data.clone();
+                match upsert(&mut d, self.draft.clone()) {
+                    Ok(id) => {
+                        if self.persist(d) {
+                            self.selected = id;
+                            self.search.clear();
+                            self.go(Page::Details);
+                            self.invalidate();
+                            self.notify("Saved to your Windows vault.", false);
+                        }
+                    }
+                    Err(e) => self.notify(e, true),
+                }
+            }
+            Msg::ConfirmDelete => {
+                if self.page != Page::Delete {
+                    return Task::none();
+                }
+                let mut d = self.data.clone();
+                d.accounts.retain(|a| a.id != self.selected);
+                if d.last_id == self.selected {
+                    d.last_id.clear();
+                }
+                if d.remembered_id == self.selected {
+                    d.remembered_id.clear();
+                }
+                if self.persist(d) {
+                    self.resume_sync.remove(&self.selected);
+                    self.go(Page::Home);
+                    self.invalidate();
+                    self.notify("Account removed from this device.", false);
+                }
+            }
+            Msg::Details(id) => {
+                self.selected = id;
+                self.go(Page::Details);
+            }
+            Msg::Favorite(id) => {
+                let mut d = self.data.clone();
+                if let Some(a) = d.accounts.iter_mut().find(|a| a.id == id) {
+                    a.favorite = !a.favorite;
+                    self.persist(d);
+                }
+            }
+            Msg::ToggleWatch(v) => self.prefs.watch = v,
+            Msg::AutoPortal(v) => self.prefs.open_portal = v,
+            Msg::Remember(id, enabled) => {
+                if self.account(&id).is_some() {
+                    let mut d = self.data.clone();
+                    d.remembered_id = if enabled { id } else { String::new() };
+                    if self.persist(d) {
+                        self.notify(
+                            if enabled {
+                                "Quick launch enabled. Check the active Riot ID before playing."
+                            } else {
+                                "Quick launch disabled."
+                            },
+                            false,
+                        );
+                    }
+                }
+            }
+            Msg::ToggleLive(v) => self.draft.live_enabled = v,
+            Msg::ToggleCompanion(v) => self.prefs.companion = v,
+            Msg::ShowPassword(v) => self.reveal = v,
+            Msg::Copy(id, pw) => {
+                if let Some(a) = self.account(&id) {
+                    match clip::copy(if pw { &a.password } else { &a.username }) {
+                        Ok(()) => self.notify("Copied. Clipboard clears in 30 seconds.", false),
+                        Err(e) => self.notify(e, true),
+                    }
+                }
+            }
+            Msg::BackToPicker => {
+                self.picked.clear();
+                self.notice = None;
+            }
+            Msg::Pick(id) => {
+                let now = Instant::now();
+                if self.account(&id).is_none() || now < self.launch_ready {
+                    return Task::none();
+                }
+                let route = session::route(&self.data.remembered_id, &id);
+                let running = launcher::is_running();
+                if let Err(e) = session::launch(running, &self.data.client_path) {
+                    self.notify(e, true);
+                    return Task::none();
+                }
+                self.launch_ready = now + Duration::from_secs(3);
+                if !running {
+                    self.suppress_until = now + Duration::from_secs(180);
+                }
+                let mut d = self.data.clone();
+                d.last_id = id.clone();
+                if !self.persist(d) {
+                    return Task::none();
+                }
+                if route == session::Route::Resume {
+                    self.notify(session::hint(route), false);
+                    return self.picker.map(window::close).unwrap_or_else(Task::none);
+                }
+                let task = if self.picker.is_none() {
+                    self.open(Win::Picker)
+                } else {
+                    Task::none()
+                };
+                self.picked = id;
+                self.notice = None;
+                return task;
+            }
+            Msg::FinishPick => {
+                if let Some(id) = self.picker {
+                    launcher::focus_client();
+                    return window::close(id);
+                }
+            }
+            Msg::SaveSettings => {
+                let Ok(poll @ 15..=300) = self.prefs.poll.trim().parse::<u64>() else {
+                    self.notify("Enter a polling interval between 15 and 300 seconds.", true);
+                    return Task::none();
+                };
+                let mut d = self.data.clone();
+                d.poll_seconds = poll;
+                d.watch = self.prefs.watch;
+                d.companion = self.prefs.companion;
+                d.open_portal = self.prefs.open_portal;
+                d.client_path = self.prefs.path.trim().into();
+                let candidate = self.prefs.key.trim().to_owned();
+                let changed = candidate != d.api_key;
+                if candidate.is_empty() {
+                    d.api_key.clear();
+                }
+                if self.persist(d) {
+                    self.cancel_check();
+                    self.invalidate();
+                    if changed && candidate.is_empty() {
+                        self.key_changed();
+                        self.resume_sync.clear();
+                        self.notify("Key removed. Sync paused.", false);
+                    } else if changed || self.key_denied {
+                        self.check_key(candidate, keys::Purpose::Replace);
+                    } else {
+                        self.notify("Settings saved.", false);
+                    }
+                }
+            }
+            Msg::Portal => {
+                if let Err(e) = launcher::portal() {
+                    self.notify(e, true)
+                }
+            }
+            Msg::Validate => {
+                self.check_key(self.prefs.key.trim().to_owned(), keys::Purpose::Preview);
+            }
+            Msg::PasteKey => return iced::clipboard::read().map(Msg::ClipboardKey),
+            Msg::ClipboardKey(value) => {
+                if self.page != Page::Settings {
+                    return Task::none();
+                }
+                match value
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| keys::looks_like_key(s))
+                {
+                    Some(key) => {
+                        self.prefs.key = key.to_owned();
+                        self.check_key(key.to_owned(), keys::Purpose::Replace);
+                    }
+                    None => {
+                        self.notify("Copy a Riot API key from the developer portal first.", true)
+                    }
+                }
+            }
+            Msg::Import => {
+                if self.page != Page::Import || !self.data.accounts.is_empty() {
+                    return Task::none();
+                }
+                match self.store.import_legacy(&self.legacy) {
+                    Ok(mut old) => {
+                        old.watch = self.data.watch;
+                        old.client_path = self.data.client_path.clone();
+                        if !self.data.api_key.is_empty() {
+                            old.api_key = self.data.api_key.clone();
+                        }
+                        if self.persist(old) {
+                            self.cancel_check();
+                            self.key_changed();
+                            self.go(Page::Home);
+                            self.invalidate();
+                            self.prefs = Preferences::from(&self.data);
+                            self.notify("Imported. The original database is unchanged.", false);
+                        }
+                    }
+                    Err(e) => self.notify(e, true),
+                }
+            }
+            Msg::Sync(id) => {
+                if self.data.api_key.is_empty() {
+                    self.notify("Add a Riot API key in Settings to sync.", true);
+                } else if self.key_denied {
+                    self.resume_sync.insert(id);
+                    self.notify(
+                        "Sync queued. Validate or replace the key in Settings.",
+                        true,
+                    );
+                } else if let Some(mut a) = self.account(&id).cloned() {
+                    if self.syncing.insert(id.clone()) {
+                        a.password = String::new();
+                        a.username = String::new();
+                        let tx = self.tx.clone();
+                        let key = self.data.api_key.clone();
+                        let generation = self.keys.generation;
+                        std::thread::spawn(move || {
+                            let r = riot::sync(&key, &a).map(Box::new);
+                            let _ = tx.send(ResultMsg::Synced(generation, id, r));
+                        });
+                    }
+                }
+            }
+            Msg::Refresh => self.refresh(),
+        }
+        Task::none()
+    }
+}
+fn identity(a: &Account) -> (String, String, String) {
+    (
+        a.name.trim().to_lowercase(),
+        a.tag.trim().to_lowercase(),
+        a.region.to_ascii_uppercase(),
+    )
+}
+fn upsert(d: &mut Data, mut input: Account) -> Result<String, String> {
+    input.name = input.name.trim().into();
+    input.tag = input.tag.trim().trim_start_matches('#').into();
+    input.label = input.label.trim().into();
+    input.username = input.username.trim().into();
+    if input.name.is_empty()
+        || input.tag.is_empty()
+        || input.name.contains('#')
+        || input.tag.contains('#')
+    {
+        return Err("Enter a game name and tag in separate fields.".into());
+    }
+    if !REGIONS.contains(&input.region.as_str()) {
+        return Err("Select a supported region.".into());
+    }
+    if d.accounts
+        .iter()
+        .any(|a| a.id != input.id && identity(a) == identity(&input))
+    {
+        return Err("That Riot ID is already saved in this region.".into());
+    }
+    if input.id.is_empty() {
+        input.id = uuid::Uuid::new_v4().to_string();
+    }
+    let id = input.id.clone();
+    if let Some(a) = d.accounts.iter_mut().find(|a| a.id == id) {
+        if (identity(a) != identity(&input) || a.username != input.username)
+            && d.remembered_id == id
+        {
+            d.remembered_id.clear();
+        }
+        if identity(a) != identity(&input) {
+            input.puuid.clear();
+            input.rank.clear();
+            input.lp = 0;
+            input.last_sync.clear();
+            input.matches.clear();
+        } else {
+            input.puuid = a.puuid.clone();
+            input.rank = a.rank.clone();
+            input.lp = a.lp;
+            input.last_sync = a.last_sync.clone();
+            input.matches = a.matches.clone();
+        }
+        input.favorite = a.favorite;
+        *a = input;
+    } else {
+        d.accounts.push(input);
+    }
+    Ok(id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn profile() -> Account {
+        Account {
+            name: " Hello ".into(),
+            tag: "#EUW".into(),
+            region: "EUW1".into(),
+            ..Default::default()
+        }
+    }
+    #[test]
+    fn duplicate_ignores_case_and_whitespace() {
+        let mut d = Data::default();
+        upsert(&mut d, profile()).unwrap();
+        let mut a = profile();
+        a.name = "hello".into();
+        assert!(upsert(&mut d, a.clone()).is_err());
+        a.region = "NA1".into();
+        upsert(&mut d, a).unwrap();
+        assert_eq!(d.accounts.len(), 2);
+    }
+    #[test]
+    fn identity_change_drops_only_stale_stats() {
+        let mut d = Data::default();
+        upsert(&mut d, profile()).unwrap();
+        let mut a = d.accounts[0].clone();
+        d.accounts[0].puuid = "old".into();
+        d.accounts[0].favorite = true;
+        d.remembered_id = a.id.clone();
+        a.label = "Second".into();
+        upsert(&mut d, a.clone()).unwrap();
+        assert_eq!(d.accounts[0].puuid, "old");
+        assert_eq!(d.remembered_id, a.id);
+        a.tag = "NEW".into();
+        upsert(&mut d, a).unwrap();
+        assert!(d.accounts[0].puuid.is_empty() && d.accounts[0].favorite);
+        assert!(d.remembered_id.is_empty());
+    }
+    #[test]
+    fn existing_vault_never_opts_in_implicitly() {
+        let data: Data = serde_json::from_str(r#"{"last_id":"a","region":"EUW1"}"#).unwrap();
+        assert!(data.remembered_id.is_empty() && !data.open_portal);
+    }
+}
