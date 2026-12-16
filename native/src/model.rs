@@ -25,6 +25,8 @@ pub struct Account {
     pub region: String,
     pub username: String,
     pub password: String,
+    pub autofill: bool,
+    pub submit_login: bool,
     pub puuid: String,
     pub favorite: bool,
     pub live_enabled: bool,

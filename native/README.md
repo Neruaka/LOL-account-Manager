@@ -1,4 +1,4 @@
-# League Desk 0.3.0 for Windows
+# League Desk 0.4.0 for Windows
 
 [Guide en français](README.fr.md)
 
@@ -16,11 +16,24 @@ League Desk is a local profile manager built with Rust, Iced and SQLite. You can
 
 On a trusted PC, choose **Stay Signed In** in Riot Client. In League Desk open **View** on that same profile and enable **Quick launch with Riot’s remembered session**. Only one profile can have this preference. Selecting it opens or focuses the client and dismisses the picker on a successful handoff. Riot can reuse its session or require another sign-in. League Desk cannot check which account Riot remembers. Turn off quick launch if you sign out or change accounts outside the app.
 
-For a different profile, the picker stays open with the selected Riot ID and optional copy buttons. Sign out in Riot Client if the wrong account is active. You can sign in using [Riot Mobile and a QR code](https://support.riotgames.com/en-us/riot/account/logging-into-the-riot-client-with-a-qr-code) or your normal credentials. Complete any verification in Riot and update the quick-launch preference if appropriate.
+For a different profile, sign out in Riot Client if the wrong account is active. Use manual entry, the optional form filler below or [Riot Mobile and a QR code](https://support.riotgames.com/en-us/riot/account/logging-into-the-riot-client-with-a-qr-code). Complete any verification in Riot and update the quick-launch preference if appropriate.
 
 **Selecting a profile does not switch Riot sessions.** The app passes only the product and patchline arguments to Riot Client. It never uses the last profile click as proof of sign-in. Changing the Riot ID, region or login username clears that profile's quick-launch setting. [Riot Sign On](https://developer.riotgames.com/docs/faqs) authorizes third-party access to account data and requires separate approval.
 
 When the watcher is enabled, League Desk checks for a newly started League client every two seconds. A shared Riot background process alone does not trigger it. Opening the normal game shortcut can show the picker after sign-in. Use **Play League.exe** or `league-desk.exe --play` for pre-launch selection.
+
+## Experimental Windows form filling
+
+This feature is unofficial. [Riot's terms](https://www.riotgames.com/en/terms-of-service) prohibit unauthorized automation. Riot approval has not been established. Both options default to off for existing, new and imported profiles.
+
+1. In **View → Edit**, enter your own login username and password. Enable **Fill the Riot Client sign-in form**. Leave **Also press Sign in once** off for manual confirmation, or enable it for one submission when a unique English or French sign-in button is recognized. Save the account.
+2. Use either quick launch or autofill per account. Saving a profile with autofill clears its quick-launch preference. Turn off **Stay Signed In** in Riot Client if you often change accounts.
+3. Sign out of any active Riot session first. Select the profile from the picker or dashboard. Bring Riot Client's login screen to the foreground within 25 seconds. Use **Cancel** to stop waiting.
+4. If the client requests MFA or a CAPTCHA, handle it yourself. A submission does not establish a successful login. Check the Riot ID before clicking Play.
+
+League Desk checks the foreground process path, Windows signature and publisher. It requires two distinct visible fields in the same process, a protected password field and a matching username. The operation stops when the identity checks fail. Global keystrokes, the clipboard, cookie transfers and session files are excluded from this flow. Incompatible forms, client updates and localization can require manual sign-in.
+
+The implementation uses Windows UI Automation. [League Pass Manager](https://github.com/MELVARDEV/League-Pass-Manager/blob/master/LeagueAccManager/AutoFill.cs) demonstrates the form-based approach. The alternative designs in [LoL-FASS](https://github.com/birdhimself/LoL-FASS/blob/main/fass.ahk) and [LoLSwitcher](https://github.com/levinium/LoLSwitcher) use simulated input or session replacement. The native implementation has its own restrictions and tests. The tests use doubles for the sign-in form. Compatibility with a live Riot Client remains unverified.
 
 ## Riot key and recovery
 

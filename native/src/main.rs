@@ -1,4 +1,5 @@
 #![windows_subsystem = "windows"]
+mod autofill;
 mod clip;
 mod keys;
 mod launcher;
@@ -7,6 +8,7 @@ mod riot;
 mod session;
 mod store;
 mod tray;
+mod trusted_client;
 mod ui;
 use iced::{window, Font, Size, Subscription, Task};
 use model::{Account, Data, Live};
@@ -72,6 +74,9 @@ enum Msg {
     ToggleLive(bool),
     ToggleCompanion(bool),
     ShowPassword(bool),
+    Autofill(bool),
+    SubmitLogin(bool),
+    CancelFill,
     Pick(String),
     BackToPicker,
     FinishPick,
@@ -95,6 +100,7 @@ impl std::fmt::Debug for Msg {
     }
 }
 enum ResultMsg {
+    Filled(u64, autofill::Outcome),
     Synced(u64, String, Result<Box<Account>, String>),
     Key(u64, keys::Purpose, String, Result<(), String>),
     Live(u64, String, Result<Option<Live>, String>),
@@ -144,6 +150,9 @@ struct Desk {
     keys: keys::Checks,
     resume_sync: HashSet<String>,
     launch_ready: Instant,
+    filling: Option<autofill::Cancel>,
+    fill_ticket: u64,
+    fill_deadline: Instant,
     live: HashMap<String, Result<Option<Live>, String>>,
     polling: HashSet<String>,
     epoch: u64,
@@ -207,6 +216,9 @@ fn create_desk(store: Store, legacy: PathBuf, data: Data, events: Receiver<tray:
         keys: keys::Checks::new(now),
         resume_sync: HashSet::new(),
         launch_ready: now,
+        filling: None,
+        fill_ticket: 0,
+        fill_deadline: now,
         live: HashMap::new(),
         polling: HashSet::new(),
         epoch: 0,
@@ -314,6 +326,7 @@ impl Desk {
         true
     }
     fn go(&mut self, p: Page) {
+        self.filling = None;
         self.reveal = false;
         self.page = p;
         self.notice = None;
@@ -374,6 +387,13 @@ impl Desk {
     fn tick(&mut self) -> Task<Msg> {
         let now = Instant::now();
         let mut tasks = vec![];
+        if self.filling.is_some() && now >= self.fill_deadline {
+            self.filling = None;
+            self.notify(
+                "Autofill timed out. Use Riot Client to finish signing in.",
+                true,
+            );
+        }
         if self.notice.as_ref().is_some_and(|n| n.2 < now) {
             self.notice = None;
         }
@@ -398,6 +418,20 @@ impl Desk {
         }
         while let Ok(msg) = self.rx.try_recv() {
             match msg {
+                ResultMsg::Filled(ticket, outcome)
+                    if self.filling.is_some() && ticket == self.fill_ticket =>
+                {
+                    self.filling = None;
+                    match outcome {
+                        Ok(info) => {
+                            self.notify(info, false);
+                            if let Some(id) = self.picker {
+                                tasks.push(window::close(id));
+                            }
+                        }
+                        Err(e) => self.notify(e, true),
+                    }
+                }
                 ResultMsg::Key(ticket, purpose, key, result) => {
                     self.finish_key(ticket, purpose, key, result);
                 }
@@ -476,6 +510,7 @@ impl Desk {
                     self.prefs = Preferences::from(&self.data);
                 }
                 if self.picker == Some(id) {
+                    self.filling = None;
                     self.picker = None;
                     self.picked.clear();
                 }
@@ -601,7 +636,14 @@ impl Desk {
             Msg::AutoPortal(v) => self.prefs.open_portal = v,
             Msg::Remember(id, enabled) => {
                 if self.account(&id).is_some() {
+                    self.filling = None;
                     let mut d = self.data.clone();
+                    if enabled {
+                        if let Some(a) = d.accounts.iter_mut().find(|a| a.id == id) {
+                            a.autofill = false;
+                            a.submit_login = false;
+                        }
+                    }
                     d.remembered_id = if enabled { id } else { String::new() };
                     if self.persist(d) {
                         self.notify(
@@ -618,6 +660,17 @@ impl Desk {
             Msg::ToggleLive(v) => self.draft.live_enabled = v,
             Msg::ToggleCompanion(v) => self.prefs.companion = v,
             Msg::ShowPassword(v) => self.reveal = v,
+            Msg::Autofill(v) => {
+                self.draft.autofill = v;
+                if !v {
+                    self.draft.submit_login = false;
+                }
+            }
+            Msg::SubmitLogin(v) => self.draft.submit_login = v && self.draft.autofill,
+            Msg::CancelFill => {
+                self.filling = None;
+                self.notify("Autofill cancelled.", false);
+            }
             Msg::Copy(id, pw) => {
                 if let Some(a) = self.account(&id) {
                     match clip::copy(if pw { &a.password } else { &a.username }) {
@@ -627,12 +680,17 @@ impl Desk {
                 }
             }
             Msg::BackToPicker => {
+                self.filling = None;
                 self.picked.clear();
                 self.notice = None;
+                if let Some(id) = self.picker {
+                    return window::change_level(id, window::Level::AlwaysOnTop);
+                }
             }
             Msg::Pick(id) => {
                 let now = Instant::now();
-                if self.account(&id).is_none() || now < self.launch_ready {
+                if self.filling.is_some() || self.account(&id).is_none() || now < self.launch_ready
+                {
                     return Task::none();
                 }
                 let route = session::route(&self.data.remembered_id, &id);
@@ -654,6 +712,17 @@ impl Desk {
                     self.notify(session::hint(route), false);
                     return self.picker.map(window::close).unwrap_or_else(Task::none);
                 }
+                if self.account(&id).is_some_and(|a| a.autofill) {
+                    if running {
+                        self.notify("League is already open. Sign out in Riot Client, then select the profile again.",true);
+                        return Task::none();
+                    }
+                    self.begin_fill(&id);
+                    return self
+                        .picker
+                        .map(|id| window::change_level(id, window::Level::Normal))
+                        .unwrap_or_else(Task::none);
+                }
                 let task = if self.picker.is_none() {
                     self.open(Win::Picker)
                 } else {
@@ -664,6 +733,7 @@ impl Desk {
                 return task;
             }
             Msg::FinishPick => {
+                self.filling = None;
                 if let Some(id) = self.picker {
                     launcher::focus_client();
                     return window::close(id);
@@ -809,6 +879,20 @@ fn upsert(d: &mut Data, mut input: Account) -> Result<String, String> {
         input.id = uuid::Uuid::new_v4().to_string();
     }
     let id = input.id.clone();
+    if input.autofill {
+        if input.username.is_empty()
+            || input.password.is_empty()
+            || input.username.contains('\0')
+            || input.password.contains('\0')
+        {
+            return Err("Enter the login username and password or switch off autofill.".into());
+        }
+        if d.remembered_id == id {
+            d.remembered_id.clear();
+        }
+    } else {
+        input.submit_login = false;
+    }
     if let Some(a) = d.accounts.iter_mut().find(|a| a.id == id) {
         if (identity(a) != identity(&input) || a.username != input.username)
             && d.remembered_id == id
@@ -846,6 +930,31 @@ mod tests {
             region: "EUW1".into(),
             ..Default::default()
         }
+    }
+    #[test]
+    fn imported_profiles_do_not_arm_sign_in() {
+        let a: Account =
+            serde_json::from_str(r#"{"username":"fixture","password":"fixture"}"#).unwrap();
+        assert!(!a.autofill && !a.submit_login);
+    }
+    #[test]
+    fn form_requires_credentials_and_explicit_submit() {
+        let mut d = Data::default();
+        let mut a = profile();
+        a.autofill = true;
+        assert!(upsert(&mut d, a.clone()).is_err());
+        a.username = "fixture".into();
+        a.password = "fixture".into();
+        let id = upsert(&mut d, a).unwrap();
+        assert!(!d.accounts[0].submit_login);
+        let mut a = d.accounts[0].clone();
+        d.remembered_id = id;
+        a.submit_login = true;
+        upsert(&mut d, a.clone()).unwrap();
+        assert!(d.remembered_id.is_empty() && d.accounts[0].submit_login);
+        a.autofill = false;
+        upsert(&mut d, a).unwrap();
+        assert!(!d.accounts[0].submit_login);
     }
     #[test]
     fn duplicate_ignores_case_and_whitespace() {

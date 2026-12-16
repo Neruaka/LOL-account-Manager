@@ -259,6 +259,29 @@ impl Desk {
                     .style(|_| surface(TOP, TOP, 0.)),
             );
         }
+        if self.filling.is_some() && (main || self.picker == Some(id)) {
+            let profile = self.account(&self.picked).map(riot_id).unwrap_or_default();
+            body = body.push(
+                container(
+                    row![
+                        container(
+                            column![
+                                label(format!("Autofill  ·  {profile}"), 15, MINT, true),
+                                sub("Bring the Riot sign-in form to the front within 25 seconds.")
+                            ]
+                            .spacing(3)
+                        )
+                        .width(Fill),
+                        action("Cancel", Msg::CancelFill, 0)
+                    ]
+                    .spacing(10)
+                    .align_y(Center),
+                )
+                .padding([14, 18])
+                .width(Fill)
+                .style(|_| surface(SEA, SEA, 0.)),
+            );
+        }
         let content = if main {
             match self.page {
                 Page::Home => self.home(),
@@ -484,7 +507,17 @@ impl Desk {
                     recent,
                     self.status(a),
                     action("View", Msg::Details(id.clone()), 0),
-                    action("Play", Msg::Pick(id.clone()), 1)
+                    action(
+                        if a.submit_login {
+                            "Sign in"
+                        } else if a.autofill {
+                            "Fill"
+                        } else {
+                            "Play"
+                        },
+                        Msg::Pick(id.clone()),
+                        1
+                    )
                 ]
                 .align_y(Center)
                 .spacing(13);
@@ -542,15 +575,20 @@ impl Desk {
                 .text_size(14)
         ]
         .spacing(15);
-        let credentials=column![
+        let mut credentials=column![
             h("Sign-in details  ·  optional",17),
-            sub("Windows encrypts these fields. Copy them manually when Riot Client asks you to sign in."),
+            sub("Windows encrypts these fields. Autofill only runs when you select this profile to play."),
             row![
                 input("Login username","Private username",&a.username,Field::User,false),
                 input("Password","Password",&a.password,Field::Password,!self.reveal)
             ].spacing(16),
-            checkbox("Show password",self.reveal).on_toggle(Msg::ShowPassword).size(18).text_size(14)
+            checkbox("Show password",self.reveal).on_toggle(Msg::ShowPassword).size(18).text_size(14),
+            checkbox("Fill the Riot Client sign-in form when I select this account",a.autofill).on_toggle(Msg::Autofill).size(18).text_size(14)
         ].spacing(12);
+        if a.autofill {
+            credentials=credentials.push(checkbox("Also press Sign in once if the button is recognized",a.submit_login).on_toggle(Msg::SubmitLogin).size(18).text_size(14))
+                .push(label("Experimental and unofficial. Check Riot’s rules before use. Sign out first and leave Stay Signed In off. This replaces quick launch for this account.",13,GOLD,false));
+        }
         column![
             row![
                 h(if new { "Add account" } else { "Edit account" }, 28),
@@ -626,7 +664,17 @@ impl Desk {
                 self.status(a),
                 horizontal_space(),
                 action("Edit", Msg::Edit, 0),
-                action("Play League", Msg::Pick(a.id.clone()), 1)
+                action(
+                    if a.submit_login {
+                        "Sign in"
+                    } else if a.autofill {
+                        "Fill sign-in form"
+                    } else {
+                        "Play League"
+                    },
+                    Msg::Pick(a.id.clone()),
+                    1
+                )
             ]
             .align_y(Center)
             .spacing(12),
@@ -779,6 +827,13 @@ impl Desk {
         )
     }
     fn remember_option(&self, a: &Account) -> El<'static> {
+        if a.autofill {
+            return sub(if a.submit_login {
+                "Autofill and one sign-in request enabled. Change this in Edit."
+            } else {
+                "Autofill enabled. Confirm sign-in yourself in Riot Client."
+            });
+        }
         let id = a.id.clone();
         column![
             checkbox("Quick launch with Riot’s remembered session",self.data.remembered_id==a.id)
@@ -795,7 +850,7 @@ impl Desk {
             ]
             .align_y(Center),
             h("Choose your account", 26),
-            sub("Select a profile or press 1–9. Riot Client handles sign-in and verification.")
+            sub("Select a profile or press 1–9. Sign out of any other account in Riot Client first.")
         ]
         .spacing(14);
         if let Some(a) = self.account(&self.picked) {
@@ -810,10 +865,10 @@ impl Desk {
                         .align_y(Center),
                         h(riot_id(a), 18),
                         self.copy_row(a),
-                        sub(session::hint(session::route(
+                        if a.autofill{sub("Riot handles account verification. Sign out before choosing a different account.")}else{sub(session::hint(session::route(
                             &self.data.remembered_id,
                             &a.id
-                        ))),
+                        )))},
                         self.remember_option(a)
                     ]
                     .spacing(10),
@@ -827,7 +882,18 @@ impl Desk {
                 column![
                     h(title(a), 17),
                     sub(riot_id(a)),
-                    if self.data.remembered_id == a.id {
+                    if a.autofill {
+                        label(
+                            if a.submit_login {
+                                "Autofill + sign in"
+                            } else {
+                                "Autofill only"
+                            },
+                            13,
+                            MINT,
+                            true,
+                        )
+                    } else if self.data.remembered_id == a.id {
                         label("Quick launch", 13, MINT, true)
                     } else {
                         label(rank(a), 13, BLUE, true)
