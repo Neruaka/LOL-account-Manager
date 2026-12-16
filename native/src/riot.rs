@@ -284,6 +284,13 @@ fn history(
     Ok(matches)
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Summoner {
+    puuid: String,
+    profile_icon_id: Option<u32>,
+}
+
 pub fn sync(key: &str, account: &Account) -> Result<Account, String> {
     #[derive(Deserialize)]
     struct Identity {
@@ -303,12 +310,13 @@ pub fn sync(key: &str, account: &Account) -> Result<Account, String> {
         .filter(|who| !who.puuid.is_empty())
         .ok_or("Riot ID not found. Check name and tag.")?;
     let puuid = encode(&who.puuid);
-    api.get::<Identity>(
-        &api.routes.platform,
-        &format!("lol/summoner/v4/summoners/by-puuid/{puuid}"),
-    )?
-    .filter(|s| s.puuid == who.puuid)
-    .ok_or("No League profile was found on the selected server.")?;
+    let summoner = api
+        .get::<Summoner>(
+            &api.routes.platform,
+            &format!("lol/summoner/v4/summoners/by-puuid/{puuid}"),
+        )?
+        .filter(|s| s.puuid == who.puuid)
+        .ok_or("No League profile was found on the selected server.")?;
     let (rank, lp) = api.rank(&who.puuid)?;
     let ids = api
         .get::<Vec<String>>(
@@ -330,6 +338,13 @@ pub fn sync(key: &str, account: &Account) -> Result<Account, String> {
         rank,
         lp,
         matches,
+        icon_id: summoner.profile_icon_id.or_else(|| {
+            if account.puuid == who.puuid {
+                account.icon_id
+            } else {
+                None
+            }
+        }),
         puuid: who.puuid,
         last_sync: Utc::now().to_rfc3339(),
         ..account.clone()
@@ -500,6 +515,17 @@ pub fn live(key: &str, account: &Account) -> Result<Option<Live>, String> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn profile_icon_is_read_from_the_summoner_response() {
+        let profile: Summoner = serde_json::from_value(json!({
+            "puuid": "player", "profileIconId": 685, "summonerLevel": 100
+        }))
+        .unwrap();
+        assert_eq!(profile.profile_icon_id, Some(685));
+        let missing: Summoner = serde_json::from_value(json!({"puuid": "other"})).unwrap();
+        assert_eq!(missing.profile_icon_id, None);
+    }
 
     #[test]
     fn route_by_platform_only() {

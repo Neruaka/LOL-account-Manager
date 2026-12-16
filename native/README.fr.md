@@ -1,4 +1,4 @@
-# League Desk 0.4.0 pour Windows
+# League Desk 0.5.0 pour Windows
 
 [Guide technique en anglais](README.md)
 
@@ -8,6 +8,12 @@
 2. Pour récupérer tes anciens comptes, utilise **Import previous accounts** avant d’ajouter un profil. Sinon, clique sur **Add account** et indique séparément le nom de jeu, le tag et le serveur. Les identifiants de connexion et la clé API sont facultatifs.
 3. Lance **Play League.exe** et choisis un profil à la souris ou avec les touches **1 à 9**. Le raccourci de l’application permet de choisir avant le lancement. Si tu ouvres League directement, la détection peut intervenir après la connexion.
 4. Si le client est introuvable, ouvre **Settings** et renseigne le chemin complet vers `RiotClientServices.exe`. Le bouton **Quit** ferme complètement le gestionnaire. La croix laisse l’application active dans la zone de notification.
+
+## Raccourci et changement de compte en 0.5
+
+Place le dossier à son emplacement définitif puis utilise **Settings → Create desktop shortcut**. Le raccourci **League Desk - Play.lnk** ouvre le sélecteur avec `--play`. Un fichier existant est préservé. Si tu déplaces le dossier, supprime l’ancien raccourci puis recrée-le.
+
+Si League est ouvert et que tu choisis un autre profil que celui du lancement rapide ou demandes la saisie automatique, le sélecteur garde ton choix pendant 90 secondes. Déconnecte-toi dans Riot et ferme League. Clique sur **Continue** une fois League fermé ou sur **Cancel** pour abandonner. Le gestionnaire ne ferme aucune partie et ne te déconnecte pas. Aucun test n’a été exécuté pour cette préversion.
 
 ## Réutiliser la session Riot
 
@@ -24,7 +30,7 @@ Les deux options sont désactivées par défaut, y compris pour les comptes impo
 1. Dans **View → Edit**, renseigne le nom de connexion et le mot de passe de ton compte. Le nom de connexion peut différer du Riot ID.
 2. Coche **Fill the Riot Client sign-in form** pour remplir les deux champs au choix du profil. Laisse la deuxième option désactivée pour confirmer toi-même. Si tu coches aussi **Also press Sign in once**, League Desk tentera une seule validation si un unique bouton de connexion français ou anglais est reconnu.
 3. Clique sur **Save account**. Le remplissage remplace le lancement rapide pour ce profil. Désactive **Rester connecté** dans Riot Client si tu alternes entre plusieurs comptes.
-4. Si un autre compte est connecté, déconnecte-le dans Riot Client. Ouvre **Play League.exe** et choisis le profil. Place le formulaire Riot au premier plan sous 25 secondes. Tu peux annuler dans League Desk.
+4. Si un autre compte est connecté, déconnecte-le dans Riot Client. Ouvre **Play League.exe** et choisis le profil. Place le formulaire Riot au premier plan sous 25 secondes par défaut. Le réglage **Settings → Sign-in timeout (s)** accepte de 10 à 60 secondes. Tu peux annuler dans League Desk.
 5. Termine la vérification demandée par Riot et contrôle le Riot ID affiché avant de jouer. Une demande de connexion ne confirme pas que Riot a accepté les identifiants.
 
 League Desk vérifie l’emplacement de l’exécutable, sa signature Windows, l’éditeur et les champs accessibles du client. L’application interrompt l’opération si les contrôles ne sont pas concluants. Un changement de version ou de langue peut empêcher la détection. Utilise alors le mode manuel. Aucun fichier de session, aucune frappe globale et aucun presse-papiers ne sont utilisés par le remplissage automatique. La déconnexion, le CAPTCHA et la double authentification restent manuels.

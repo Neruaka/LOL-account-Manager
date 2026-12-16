@@ -13,6 +13,7 @@ pub struct Data {
     pub last_id: String,
     pub remembered_id: String,
     pub open_portal: bool,
+    pub sign_in_seconds: u64,
 }
 
 #[derive(Clone, Default, Serialize, Deserialize)]
@@ -28,6 +29,7 @@ pub struct Account {
     pub autofill: bool,
     pub submit_login: bool,
     pub puuid: String,
+    pub icon_id: Option<u32>,
     pub favorite: bool,
     pub live_enabled: bool,
     pub rank: String,
@@ -62,4 +64,13 @@ pub struct Opponent {
     pub name: String,
     pub champion: String,
     pub rank: String,
+}
+
+impl Data {
+    pub fn sign_in_timeout(&self) -> u64 {
+        match self.sign_in_seconds {
+            v @ 10..=60 => v,
+            _ => 25,
+        }
+    }
 }

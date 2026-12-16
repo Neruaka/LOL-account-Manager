@@ -208,6 +208,12 @@ fn avatar<'a>(a: &Account) -> El<'a> {
     .style(move |_| surface(bg, bg, 14.))
     .into()
 }
+fn seconds_left(deadline: Instant) -> u64 {
+    deadline
+        .saturating_duration_since(Instant::now())
+        .as_secs_f32()
+        .ceil() as u64
+}
 fn date(s: &str) -> String {
     chrono::DateTime::parse_from_rfc3339(s)
         .map(|d| {
@@ -267,7 +273,10 @@ impl Desk {
                         container(
                             column![
                                 label(format!("Autofill  ·  {profile}"), 15, MINT, true),
-                                sub("Bring the Riot sign-in form to the front within 25 seconds.")
+                                sub(format!(
+                                    "Bring the Riot sign-in form to the front · {} s",
+                                    seconds_left(self.fill_deadline)
+                                ))
                             ]
                             .spacing(3)
                         )
@@ -751,7 +760,25 @@ impl Desk {
             .as_deref()
             .unwrap_or(r"C:\Riot Games\Riot Client\RiotClientServices.exe");
         let game = column![
-            h("Launcher and live tracking", 19),
+            row![
+                h("Launcher and live tracking", 19),
+                horizontal_space(),
+                action("Create desktop shortcut", Msg::Shortcut, 0)
+            ]
+            .align_y(Center),
+            row![
+                container(input(
+                    "Sign-in timeout (s)",
+                    "25",
+                    &p.timeout,
+                    Field::Timeout,
+                    false
+                ))
+                .width(190),
+                sub("10 to 60 seconds. Keep the Riot form in the foreground.")
+            ]
+            .spacing(16)
+            .align_y(Center),
             checkbox("Show the account picker when League starts", p.watch)
                 .on_toggle(Msg::ToggleWatch)
                 .size(18)
@@ -854,6 +881,23 @@ impl Desk {
         ]
         .spacing(14);
         if let Some(a) = self.account(&self.picked) {
+            if let Some(until) = self.switch_until {
+                let mut step = column![
+                    label("SWITCH ACCOUNT", 12, MINT, true),
+                    h(riot_id(a), 19),
+                    sub("Sign out in Riot Client and close League. Keep Riot Client open. Continue only after signing out."),
+                    sub(format!("Time remaining · {} s", seconds_left(until)))
+                ].spacing(12);
+                step = if self.running {
+                    step.push(label("Waiting for League to close…", 14, GOLD, true))
+                } else {
+                    step.push(action("Continue", Msg::Pick(a.id.clone()), 1))
+                };
+                return list
+                    .push(tile(step))
+                    .push(action("Cancel", Msg::BackToPicker, 0))
+                    .into();
+            }
             return list
                 .push(tile(
                     column![

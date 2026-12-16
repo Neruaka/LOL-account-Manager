@@ -1,6 +1,6 @@
 # League Desk · LoL Account Manager
 
-A Windows desktop manager for your own League of Legends profiles. This branch contains the native Rust preview **0.4.0** alongside the original Tauri application. Both use local storage and have separate databases.
+A Windows desktop manager for your own League of Legends profiles. This branch contains the native Rust preview **0.5.0** alongside the original Tauri application. Both use local storage and have separate databases.
 
 [Guide en français](native/README.fr.md) · [Native application guide](native/README.md) · [Original app and migration](docs/legacy.md)
 
@@ -17,7 +17,11 @@ cargo build --locked --release
 
 Use **Add account** for a new profile. If migrating an existing installation, use **Import previous accounts** on the empty dashboard first. Start `play-league.exe` to choose a profile before opening Riot Client. Keep both binaries together. The installers in [release](release/) belong to the legacy app.
 
-## What version 0.4.0 automates
+## Version 0.5
+
+Create a personal desktop shortcut from **Settings**. When League is open and a profile switch or autofill is requested, the picker holds the selection for 90 seconds while you sign out and close League. Click **Continue** to resume. The form timeout is adjustable from 10 to 60 seconds. This preview was compiled without running tests or opening Riot Client.
+
+## What version 0.5.0 automates
 
 | Feature | Behavior |
 | --- | --- |

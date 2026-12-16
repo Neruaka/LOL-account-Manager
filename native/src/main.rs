@@ -6,6 +6,7 @@ mod launcher;
 mod model;
 mod riot;
 mod session;
+mod shortcut;
 mod store;
 mod tray;
 mod trusted_client;
@@ -52,6 +53,7 @@ enum Field {
     Key,
     Path,
     Poll,
+    Timeout,
     Search,
 }
 #[derive(Clone)]
@@ -77,6 +79,7 @@ enum Msg {
     Autofill(bool),
     SubmitLogin(bool),
     CancelFill,
+    Shortcut,
     Pick(String),
     BackToPicker,
     FinishPick,
@@ -110,6 +113,7 @@ struct Preferences {
     key: String,
     path: String,
     poll: String,
+    timeout: String,
     watch: bool,
     open_portal: bool,
     companion: bool,
@@ -120,6 +124,7 @@ impl From<&Data> for Preferences {
             key: d.api_key.clone(),
             path: d.client_path.clone(),
             poll: d.poll_seconds.to_string(),
+            timeout: d.sign_in_timeout().to_string(),
             watch: d.watch,
             open_portal: d.open_portal,
             companion: d.companion,
@@ -151,6 +156,7 @@ struct Desk {
     resume_sync: HashSet<String>,
     launch_ready: Instant,
     filling: Option<autofill::Cancel>,
+    switch_until: Option<Instant>,
     fill_ticket: u64,
     fill_deadline: Instant,
     live: HashMap<String, Result<Option<Live>, String>>,
@@ -217,6 +223,7 @@ fn create_desk(store: Store, legacy: PathBuf, data: Data, events: Receiver<tray:
         resume_sync: HashSet::new(),
         launch_ready: now,
         filling: None,
+        switch_until: None,
         fill_ticket: 0,
         fill_deadline: now,
         live: HashMap::new(),
@@ -328,6 +335,7 @@ impl Desk {
     fn go(&mut self, p: Page) {
         self.filling = None;
         self.reveal = false;
+        self.switch_until = None;
         self.page = p;
         self.notice = None;
         if p != Page::Edit {
@@ -387,10 +395,18 @@ impl Desk {
     fn tick(&mut self) -> Task<Msg> {
         let now = Instant::now();
         let mut tasks = vec![];
+        if self.switch_until.is_some_and(|until| now >= until) {
+            self.switch_until = None;
+            self.picked.clear();
+            self.notify(
+                "The account switch expired. Select the profile again.",
+                true,
+            );
+        }
         if self.filling.is_some() && now >= self.fill_deadline {
             self.filling = None;
             self.notify(
-                "Autofill timed out. Use Riot Client to finish signing in.",
+                "Sign-in timed out. Check that the Riot sign-in form is visible and try again.",
                 true,
             );
         }
@@ -404,10 +420,12 @@ impl Desk {
                 tray::Event::Quit => return iced::exit(),
             }
         }
-        if now >= self.next_watch && self.data.watch {
+        if now >= self.next_watch && (self.data.watch || self.switch_until.is_some()) {
             self.next_watch = now + Duration::from_secs(2);
             let running = launcher::is_running();
-            if running
+            if self.data.watch
+                && self.switch_until.is_none()
+                && running
                 && !self.running
                 && now >= self.suppress_until
                 && !self.data.accounts.is_empty()
@@ -445,6 +463,7 @@ impl Desk {
                         match result {
                             Ok(new) if identity(a) == identity(&new) => {
                                 a.puuid = new.puuid;
+                                a.icon_id = new.icon_id;
                                 a.rank = new.rank;
                                 a.lp = new.lp;
                                 a.matches = new.matches;
@@ -511,6 +530,7 @@ impl Desk {
                 }
                 if self.picker == Some(id) {
                     self.filling = None;
+                    self.switch_until = None;
                     self.picker = None;
                     self.picked.clear();
                 }
@@ -567,6 +587,7 @@ impl Desk {
                     self.prefs.key = v;
                 }
                 Field::Path => self.prefs.path = v,
+                Field::Timeout => self.prefs.timeout = v,
                 Field::Poll => self.prefs.poll = v,
                 Field::Search => self.search = v,
             },
@@ -667,6 +688,10 @@ impl Desk {
                 }
             }
             Msg::SubmitLogin(v) => self.draft.submit_login = v && self.draft.autofill,
+            Msg::Shortcut => match shortcut::create() {
+                Ok(_) => self.notify("Desktop shortcut created.", false),
+                Err(e) => self.notify(e, true),
+            },
             Msg::CancelFill => {
                 self.filling = None;
                 self.notify("Autofill cancelled.", false);
@@ -680,6 +705,7 @@ impl Desk {
                 }
             }
             Msg::BackToPicker => {
+                self.switch_until = None;
                 self.filling = None;
                 self.picked.clear();
                 self.notice = None;
@@ -695,6 +721,17 @@ impl Desk {
                 }
                 let route = session::route(&self.data.remembered_id, &id);
                 let running = launcher::is_running();
+                let filling = self.account(&id).is_some_and(|a| a.autofill);
+                if running && (route == session::Route::Switch || filling) {
+                    // Hold only the local profile ID. Observing process exit never starts sign-in.
+                    let open = self.open(Win::Picker);
+                    self.running = true;
+                    self.picked = id;
+                    self.switch_until = Some(now + Duration::from_secs(90));
+                    self.notice = None;
+                    return open;
+                }
+                self.switch_until = None;
                 if let Err(e) = session::launch(running, &self.data.client_path) {
                     self.notify(e, true);
                     return Task::none();
@@ -712,11 +749,7 @@ impl Desk {
                     self.notify(session::hint(route), false);
                     return self.picker.map(window::close).unwrap_or_else(Task::none);
                 }
-                if self.account(&id).is_some_and(|a| a.autofill) {
-                    if running {
-                        self.notify("League is already open. Sign out in Riot Client, then select the profile again.",true);
-                        return Task::none();
-                    }
+                if filling {
                     self.begin_fill(&id);
                     return self
                         .picker
@@ -745,6 +778,11 @@ impl Desk {
                     return Task::none();
                 };
                 let mut d = self.data.clone();
+                let Ok(timeout @ 10..=60) = self.prefs.timeout.trim().parse::<u64>() else {
+                    self.notify("Choose a sign-in timeout between 10 and 60 seconds.", true);
+                    return Task::none();
+                };
+                d.sign_in_seconds = timeout;
                 d.poll_seconds = poll;
                 d.watch = self.prefs.watch;
                 d.companion = self.prefs.companion;
@@ -803,6 +841,7 @@ impl Desk {
                 match self.store.import_legacy(&self.legacy) {
                     Ok(mut old) => {
                         old.watch = self.data.watch;
+                        old.sign_in_seconds = self.data.sign_in_seconds;
                         old.client_path = self.data.client_path.clone();
                         if !self.data.api_key.is_empty() {
                             old.api_key = self.data.api_key.clone();
@@ -900,12 +939,14 @@ fn upsert(d: &mut Data, mut input: Account) -> Result<String, String> {
             d.remembered_id.clear();
         }
         if identity(a) != identity(&input) {
+            input.icon_id = None;
             input.puuid.clear();
             input.rank.clear();
             input.lp = 0;
             input.last_sync.clear();
             input.matches.clear();
         } else {
+            input.icon_id = a.icon_id;
             input.puuid = a.puuid.clone();
             input.rank = a.rank.clone();
             input.lp = a.lp;

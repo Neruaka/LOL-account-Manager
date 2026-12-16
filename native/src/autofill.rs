@@ -38,11 +38,12 @@ impl crate::Desk {
         let guard = Cancel::new();
         let cancel = guard.flag();
         self.filling = Some(guard);
-        self.fill_deadline = Instant::now() + Duration::from_secs(26);
+        let end = Instant::now() + Duration::from_secs(self.data.sign_in_timeout());
+        self.fill_deadline = end;
         self.picked = id.to_owned();
         self.notice = None;
         thread::spawn(move || {
-            let result = run(path, user, password, submit, cancel);
+            let result = run(path, user, password, submit, cancel, end);
             let _ = tx.send(crate::ResultMsg::Filled(ticket, result));
         });
     }
@@ -72,8 +73,13 @@ impl Drop for Apartment {
 }
 fn can_submit(name: &str) -> bool {
     matches!(
-        name.trim().to_lowercase().as_str(),
-        "sign in" | "log in" | "connexion" | "se connecter"
+        name.split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .to_lowercase()
+            .replace('’', "'")
+            .as_str(),
+        "sign in" | "log in" | "connexion" | "se connecter" | "s'identifier"
     )
 }
 
@@ -259,8 +265,8 @@ pub fn run(
     password: Zeroizing<String>,
     submit: bool,
     cancel: Arc<AtomicBool>,
+    end: Instant,
 ) -> Outcome {
-    let end = Instant::now() + Duration::from_secs(25);
     let services = if path.trim().is_empty() {
         launcher::discover().ok_or("Configure Riot Client in Settings.")?
     } else {

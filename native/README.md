@@ -1,4 +1,4 @@
-# League Desk 0.4.0 for Windows
+# League Desk 0.5.0 for Windows
 
 [Guide en français](README.fr.md)
 
@@ -11,6 +11,12 @@ League Desk is a local profile manager built with Rust, Iced and SQLite. You can
 3. Choose **Play League** and select a profile. You can also use keys **1–9** or the tray menu. **Esc** dismisses the picker. If the launcher cannot be found, set the full local path to `RiotClientServices.exe` in **Settings**.
 4. Sign in through Riot Client and check the active Riot ID before clicking **Play**. [Riot's client FAQ](https://support.riotgames.com/en-us/riot/client/riot-client-faq) explains the PC launch flow.
 5. The manager stays in the tray when closed. Left-click the icon to open it. Right-click for **Choose account**, **Open manager** or **Quit**. It does not change Windows startup or existing shortcuts.
+
+## Desktop shortcut and switching in 0.5
+
+Move the portable folder to its final location. Choose **Settings → Create desktop shortcut** to create **League Desk - Play.lnk** pointing to the current manager with `--play`. Existing shortcuts are preserved. If the folder moves, remove the old link and create it again.
+
+When League is running and you choose a different profile from the quick launch preference or request autofill, the picker holds your selection for 90 seconds. Sign out in Riot Client and close League. Click **Continue** after League closes. This action checks again before launching. **Cancel** clears the selection. League Desk never ends a game or signs you out. No tests were run for this preview.
 
 ## Quick launch and switching
 
@@ -28,7 +34,7 @@ This feature is unofficial. [Riot's terms](https://www.riotgames.com/en/terms-of
 
 1. In **View → Edit**, enter your own login username and password. Enable **Fill the Riot Client sign-in form**. Leave **Also press Sign in once** off for manual confirmation, or enable it for one submission when a unique English or French sign-in button is recognized. Save the account.
 2. Use either quick launch or autofill per account. Saving a profile with autofill clears its quick-launch preference. Turn off **Stay Signed In** in Riot Client if you often change accounts.
-3. Sign out of any active Riot session first. Select the profile from the picker or dashboard. Bring Riot Client's login screen to the foreground within 25 seconds. Use **Cancel** to stop waiting.
+3. Sign out of any active Riot session first. Select the profile from the picker or dashboard. Bring Riot Client's login screen to the foreground within 25 seconds by default. Change **Settings → Sign-in timeout (s)** to a value from 10 to 60 and save. Use **Cancel** to stop waiting.
 4. If the client requests MFA or a CAPTCHA, handle it yourself. A submission does not establish a successful login. Check the Riot ID before clicking Play.
 
 League Desk checks the foreground process path, Windows signature and publisher. It requires two distinct visible fields in the same process, a protected password field and a matching username. The operation stops when the identity checks fail. Global keystrokes, the clipboard, cookie transfers and session files are excluded from this flow. Incompatible forms, client updates and localization can require manual sign-in.

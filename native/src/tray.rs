@@ -5,7 +5,7 @@ use std::{
     ffi::c_void,
     ptr::{null, null_mut},
     sync::{
-        atomic::{AtomicPtr, Ordering},
+        atomic::{AtomicBool, AtomicPtr, Ordering},
         mpsc::{self, Receiver, Sender},
     },
     thread,
@@ -21,7 +21,7 @@ use windows_sys::{
         System::{LibraryLoader::GetModuleHandleW, Threading::CreateMutexW},
         UI::{
             Shell::{
-                Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE,
+                Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY,
                 NOTIFYICONDATAW,
             },
             WindowsAndMessaging::*,
@@ -47,6 +47,8 @@ const INSTANCE_NAME: *const u16 = w!("Local\\LeagueDesk.Tray.Test.77B98E74");
 const ICON_MESSAGE: u32 = WM_APP + 1;
 const OPEN_MESSAGE: u32 = WM_APP + 2;
 const PLAY_MESSAGE: u32 = WM_APP + 3;
+const LANGUAGE_MESSAGE: u32 = WM_APP + 4;
+static FRENCH: AtomicBool = AtomicBool::new(false);
 static WINDOW: AtomicPtr<c_void> = AtomicPtr::new(null_mut());
 thread_local! {
     static EVENTS: OnceCell<Sender<Event>> = const { OnceCell::new() };
@@ -54,6 +56,18 @@ thread_local! {
 }
 
 struct Instance(HANDLE);
+
+/// Refresh the existing icon on its owning thread without disturbing the tray menu.
+pub fn set_french(enabled: bool) {
+    if FRENCH.swap(enabled, Ordering::AcqRel) == enabled {
+        return;
+    }
+    let hwnd = WINDOW.load(Ordering::Acquire);
+    if !hwnd.is_null() {
+        // SAFETY: this is a notification only. The owner reads the current flag.
+        unsafe { PostMessageW(hwnd, LANGUAGE_MESSAGE, 0, 0) };
+    }
+}
 
 impl Drop for Instance {
     fn drop(&mut self) {
@@ -183,7 +197,12 @@ fn relay(play: bool) -> String {
 
 fn icon(hwnd: HWND, operation: u32) -> bool {
     let mut tooltip = [0u16; 128];
-    for (out, ch) in tooltip.iter_mut().zip("League Desk".encode_utf16()) {
+    let hint = if FRENCH.load(Ordering::Acquire) {
+        "League Desk · Clic droit pour choisir un compte"
+    } else {
+        "League Desk · Right-click to choose an account"
+    };
+    for (out, ch) in tooltip.iter_mut().zip(hint.encode_utf16()) {
         *out = ch;
     }
     // SAFETY: resource 1 is the executable's icon. LoadIconW returns shared handles.
@@ -226,10 +245,23 @@ fn menu(hwnd: HWND) {
         if popup.is_null() {
             return;
         }
-        AppendMenuW(popup, MF_STRING, 1, w!("Choose account"));
-        AppendMenuW(popup, MF_STRING, 2, w!("Open manager"));
+        let [choose, open, quit] = if FRENCH.load(Ordering::Acquire) {
+            [
+                w!("Choisir un compte"),
+                w!("Ouvrir le gestionnaire"),
+                w!("Quitter League Desk"),
+            ]
+        } else {
+            [
+                w!("Choose account"),
+                w!("Open manager"),
+                w!("Quit League Desk"),
+            ]
+        };
+        AppendMenuW(popup, MF_STRING, 1, choose);
+        AppendMenuW(popup, MF_STRING, 2, open);
         AppendMenuW(popup, MF_SEPARATOR, 0, null());
-        AppendMenuW(popup, MF_STRING, 3, w!("Quit League Desk"));
+        AppendMenuW(popup, MF_STRING, 3, quit);
         SetForegroundWindow(hwnd);
         let action = TrackPopupMenu(
             popup,
@@ -255,6 +287,9 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPAR
     match msg {
         OPEN_MESSAGE => emit(Event::Open),
         PLAY_MESSAGE => emit(Event::Play),
+        LANGUAGE_MESSAGE => {
+            icon(hwnd, NIM_MODIFY);
+        }
         ICON_MESSAGE => match lp as u32 {
             WM_LBUTTONUP => emit(Event::Open),
             WM_RBUTTONUP => menu(hwnd),
