@@ -1,7 +1,9 @@
 #![windows_subsystem = "windows"]
+mod art;
 mod autofill;
 mod clip;
 mod keys;
+mod lang;
 mod launcher;
 mod model;
 mod riot;
@@ -59,6 +61,9 @@ enum Field {
 #[derive(Clone)]
 enum Msg {
     Tick,
+    Frame(Instant),
+    English(bool),
+    Accent(u8),
     Open(Win),
     Closed(Id),
     Quit,
@@ -103,6 +108,7 @@ impl std::fmt::Debug for Msg {
     }
 }
 enum ResultMsg {
+    Artwork(art::Asset, Option<iced::widget::image::Handle>),
     Filled(u64, autofill::Outcome),
     Synced(u64, String, Result<Box<Account>, String>),
     Key(u64, keys::Purpose, String, Result<(), String>),
@@ -167,6 +173,11 @@ struct Desk {
     next_watch: Instant,
     suppress_until: Instant,
     detected_path: Option<String>,
+    animation: Instant,
+    progress: f32,
+    images: HashMap<art::Asset, iced::widget::image::Handle>,
+    requested: HashSet<art::Asset>,
+    artwork: Sender<art::Asset>,
 }
 fn directory(name: &str) -> Result<PathBuf, String> {
     env::var_os(name)
@@ -187,7 +198,9 @@ fn start() -> Result<(), String> {
     if data.poll_seconds == 0 {
         data.poll_seconds = 90;
     }
+    tray::set_french(!data.english);
     let mut desk = create_desk(store, legacy, data, events);
+    desk.load_art();
     let task = desk.open(if play { Win::Picker } else { Win::Main });
     iced::daemon(Desk::title, Desk::update, Desk::view)
         .theme(|_, _| iced::Theme::Dark)
@@ -201,6 +214,11 @@ fn create_desk(store: Store, legacy: PathBuf, data: Data, events: Receiver<tray:
     let (tx, rx) = mpsc::channel();
     Desk {
         store,
+        artwork: art::worker(tx.clone()),
+        images: HashMap::new(),
+        requested: HashSet::new(),
+        animation: now,
+        progress: 0.,
         legacy,
         main: None,
         picker: None,
@@ -244,6 +262,12 @@ fn main() {
     if let Err(message) = result {
         if !message.is_empty() {
             use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR};
+            let localized = lang::translate(&message);
+            let message = if localized == message {
+                message
+            } else {
+                format!("{localized}\n{message}")
+            };
             let msg: Vec<u16> = message.encode_utf16().chain([0]).collect();
             unsafe {
                 MessageBoxW(
@@ -257,18 +281,56 @@ fn main() {
     }
 }
 impl Desk {
+    fn l(&self, fr: &'static str, en: &'static str) -> &'static str {
+        if self.data.english {
+            en
+        } else {
+            fr
+        }
+    }
+    fn tr(&self, message: &str) -> String {
+        if self.data.english {
+            message.to_owned()
+        } else {
+            lang::translate(message)
+        }
+    }
+    fn load_art(&mut self) {
+        let needed: HashSet<_> = self
+            .data
+            .accounts
+            .iter()
+            .flat_map(art::Asset::for_account)
+            .collect();
+        self.images.retain(|asset, _| needed.contains(asset));
+        self.requested.retain(|asset| needed.contains(asset));
+        for asset in needed {
+            if !self.images.contains_key(&asset) && self.requested.insert(asset) {
+                let _ = self.artwork.send(asset);
+            }
+        }
+    }
+    fn animate(&mut self) {
+        self.animation = Instant::now();
+        self.progress = 0.;
+    }
     fn title(&self, id: Id) -> String {
-        if self.picker == Some(id) {
+        self.tr(if self.picker == Some(id) {
             "Choose account · League Desk"
         } else if self.companion == Some(id) {
             "Live companion · League Desk"
         } else {
             "League Desk"
-        }
-        .into()
+        })
     }
     fn subscription(&self) -> Subscription<Msg> {
+        let animation = if self.progress < 1. {
+            iced::time::every(Duration::from_millis(16)).map(Msg::Frame)
+        } else {
+            Subscription::none()
+        };
         Subscription::batch([
+            animation,
             iced::time::every(Duration::from_millis(380)).map(|_| Msg::Tick),
             window::close_events().map(Msg::Closed),
             iced::event::listen_with(|e, status, id| {
@@ -285,9 +347,12 @@ impl Desk {
         ])
     }
     fn open(&mut self, win: Win) -> Task<Msg> {
+        if win == Win::Main && self.main.is_none() {
+            self.animate();
+        }
         let (slot, size, min) = match win {
-            Win::Main => (&mut self.main, (1050., 700.), (860., 550.)),
-            Win::Picker => (&mut self.picker, (508., 536.), (450., 380.)),
+            Win::Main => (&mut self.main, (1120., 740.), (930., 550.)),
+            Win::Picker => (&mut self.picker, (530., 570.), (466., 380.)),
             Win::Companion => (&mut self.companion, (446., 540.), (388., 340.)),
         };
         if let Some(id) = *slot {
@@ -336,6 +401,7 @@ impl Desk {
         self.filling = None;
         self.reveal = false;
         self.switch_until = None;
+        self.animate();
         self.page = p;
         self.notice = None;
         if p != Page::Edit {
@@ -436,6 +502,13 @@ impl Desk {
         }
         while let Ok(msg) = self.rx.try_recv() {
             match msg {
+                ResultMsg::Artwork(asset, handle) => {
+                    if self.requested.contains(&asset) {
+                        if let Some(image) = handle {
+                            self.images.insert(asset, image);
+                        }
+                    }
+                }
                 ResultMsg::Filled(ticket, outcome)
                     if self.filling.is_some() && ticket == self.fill_ticket =>
                 {
@@ -470,6 +543,7 @@ impl Desk {
                                 a.last_sync = new.last_sync;
                                 let name = a.name.clone();
                                 if self.persist(d) {
+                                    self.load_art();
                                     self.notify(format!("{name} synced."), false);
                                     self.next_poll = now;
                                 }
@@ -518,6 +592,19 @@ impl Desk {
     fn update(&mut self, msg: Msg) -> Task<Msg> {
         match msg {
             Msg::Noop => {}
+            Msg::Frame(now) => {
+                self.progress =
+                    (now.saturating_duration_since(self.animation).as_secs_f32() / 0.24).min(1.);
+            }
+            Msg::English(english) => {
+                let mut d = self.data.clone();
+                d.english = english;
+                if self.persist(d) {
+                    tray::set_french(!english);
+                    self.animate();
+                }
+            }
+            Msg::Accent(index) => self.draft.accent = index,
             Msg::Tick => return self.tick(),
             Msg::Quit => return iced::exit(),
             Msg::Dismiss => self.notice = None,
@@ -613,6 +700,7 @@ impl Desk {
                 match upsert(&mut d, self.draft.clone()) {
                     Ok(id) => {
                         if self.persist(d) {
+                            self.load_art();
                             self.selected = id;
                             self.search.clear();
                             self.go(Page::Details);
@@ -636,6 +724,7 @@ impl Desk {
                     d.remembered_id.clear();
                 }
                 if self.persist(d) {
+                    self.load_art();
                     self.resume_sync.remove(&self.selected);
                     self.go(Page::Home);
                     self.invalidate();
@@ -731,11 +820,11 @@ impl Desk {
                     self.notice = None;
                     return open;
                 }
-                self.switch_until = None;
                 if let Err(e) = session::launch(running, &self.data.client_path) {
                     self.notify(e, true);
                     return Task::none();
                 }
+                self.switch_until = None;
                 self.launch_ready = now + Duration::from_secs(3);
                 if !running {
                     self.suppress_until = now + Duration::from_secs(180);
@@ -841,6 +930,7 @@ impl Desk {
                 match self.store.import_legacy(&self.legacy) {
                     Ok(mut old) => {
                         old.watch = self.data.watch;
+                        old.english = self.data.english;
                         old.sign_in_seconds = self.data.sign_in_seconds;
                         old.client_path = self.data.client_path.clone();
                         if !self.data.api_key.is_empty() {
@@ -852,6 +942,7 @@ impl Desk {
                             self.go(Page::Home);
                             self.invalidate();
                             self.prefs = Preferences::from(&self.data);
+                            self.load_art();
                             self.notify("Imported. The original database is unchanged.", false);
                         }
                     }

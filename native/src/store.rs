@@ -181,6 +181,7 @@ fn read_legacy(db: &Connection) -> rusqlite::Result<Data> {
             password: row.get(6)?,
             puuid: row.get(7)?,
             icon_id: None,
+            accent: 0,
             live_enabled: row.get(8)?,
             rank,
             lp: row.get(11)?,

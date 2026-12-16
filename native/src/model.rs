@@ -14,6 +14,7 @@ pub struct Data {
     pub remembered_id: String,
     pub open_portal: bool,
     pub sign_in_seconds: u64,
+    pub english: bool,
 }
 
 #[derive(Clone, Default, Serialize, Deserialize)]
@@ -30,6 +31,7 @@ pub struct Account {
     pub submit_login: bool,
     pub puuid: String,
     pub icon_id: Option<u32>,
+    pub accent: u8,
     pub favorite: bool,
     pub live_enabled: bool,
     pub rank: String,

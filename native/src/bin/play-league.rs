@@ -12,7 +12,7 @@ fn main() {
         unsafe {
             MessageBoxW(
                 std::ptr::null_mut(),
-                w!("Keep Play League.exe in the same folder as league-desk.exe."),
+                w!("Placez Play League.exe et league-desk.exe dans le même dossier.\nKeep Play League.exe in the same folder as league-desk.exe."),
                 w!("League Desk"),
                 MB_ICONERROR,
             );
