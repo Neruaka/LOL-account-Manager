@@ -1,20 +1,26 @@
 # League Desk · LoL Account Manager
 
-A Windows desktop manager for your own League of Legends profiles. This repository contains the native Rust application **0.7.0** alongside the original Tauri application. Both use local storage and have separate databases.
+A Windows desktop manager for your own League of Legends profiles. This repository contains the native Rust application **0.7.1** alongside the original Tauri application. Both use local storage and have separate databases.
 
 [Guide en français](native/README.fr.md) · [Native application guide](native/README.md) · [Original app and migration](docs/legacy.md)
 
-## League Desk 0.7.0 for Windows x64
+## League Desk 0.7.1 for Windows x64
 
-[Download the portable ZIP](https://github.com/Neruaka/LOL-account-Manager/releases/download/v0.7.0/LeagueDesk-0.7.0-Windows-x64.zip) · [Release notes and SHA-256](https://github.com/Neruaka/LOL-account-Manager/releases/tag/v0.7.0) · [French guide](native/README.fr.md)
+[Download the portable ZIP](https://github.com/Neruaka/LOL-account-Manager/releases/download/v0.7.1/LeagueDesk-0.7.1-Windows-x64.zip) · [Release notes and SHA-256](https://github.com/Neruaka/LOL-account-Manager/releases/tag/v0.7.1) · [French guide](native/README.fr.md)
 
 Extract the archive, keep both executables together and open **league-desk.exe**. Use **Play League.exe** to choose an account before starting Riot Client. The portable builds are unsigned. The screenshots use fictional profiles and results.
 
-**Upgrading from 0.6.x or the 0.7 preview?** Quit League Desk from the tray and back up your [existing vault](native/README.md#upgrading). The new version reads it directly. Import is only for the original Tauri application.
+**Upgrading from a native build?** Quit League Desk from the tray and back up your [existing vault](native/README.md#upgrading). The new version reads it directly. Import is only for the original Tauri application.
 
 ![Accounts dashboard with recent games and ranked profiles](native/images/art-en.png)
 
 [Picker](native/images/picker-en.png) · [Match history](native/images/details-en.png) · [Card colors](native/images/edit-en.png) · [Settings](native/images/settings-en.png)
+
+## Sync and sorting
+
+Use **Sync all** to refresh every profile in sequence. Sort by rank, win rate, region or last launch. Open **Settings** to enable startup sync or check GitHub for a new release. See the [guide](native/README.md#sync-and-sorting).
+
+![Sync queue with two profiles remaining](native/images/batch-en.png)
 
 ## Statistics across accounts
 

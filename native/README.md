@@ -1,4 +1,4 @@
-# League Desk 0.7.0 for Windows
+# League Desk 0.7.1 for Windows
 
 [Guide en français](README.fr.md)
 
@@ -6,14 +6,14 @@ League Desk is a local profile manager built with Rust, Iced and SQLite. You can
 
 ## Screenshots
 
-[Download for Windows x64](https://github.com/Neruaka/LOL-account-Manager/releases/download/v0.7.0/LeagueDesk-0.7.0-Windows-x64.zip) · [Release notes](https://github.com/Neruaka/LOL-account-Manager/releases/tag/v0.7.0) · [Picker](images/picker-en.png) · [Customization](images/edit-en.png) · [Settings](images/settings-en.png)
+[Download for Windows x64](https://github.com/Neruaka/LOL-account-Manager/releases/download/v0.7.1/LeagueDesk-0.7.1-Windows-x64.zip) · [Release notes](https://github.com/Neruaka/LOL-account-Manager/releases/tag/v0.7.1) · [Picker](images/picker-en.png) · [Customization](images/edit-en.png) · [Settings](images/settings-en.png)
 
 ![Dashboard with fictional profiles and match results](images/art-en.png)
 
 ## Upgrading
 
 1. Choose **Quit** in the notification area. Back up `%LOCALAPPDATA%\LeagueDesk\vault.sqlite` to a private folder while the app is closed.
-2. Extract both executables into a new folder. Launch **league-desk.exe** under the same Windows account. League Desk reads the existing 0.6 or 0.7 preview vault automatically. Only use import for the original Tauri app.
+2. Extract both executables into a new folder. Launch **league-desk.exe** under the same Windows account. League Desk reads the existing League Desk vault automatically. Only use import for the original Tauri app.
 3. Check your profiles and open **Statistics**. Local histories seed the totals. Saving with an older version can discard cumulative statistics.
 
 ## Start here
@@ -23,6 +23,18 @@ League Desk is a local profile manager built with Rust, Iced and SQLite. You can
 3. Choose **Play League** and select a profile. You can also use keys **1–9** or the tray menu. **Esc** dismisses the picker. If the launcher cannot be found, set the full local path to `RiotClientServices.exe` in **Settings**.
 4. Sign in through Riot Client and check the active Riot ID before clicking **Play**. [Riot's client FAQ](https://support.riotgames.com/en-us/riot/client/riot-client-faq) explains the PC launch flow.
 5. The manager stays in the tray when closed. Left-click the icon to open it. Right-click for **Choose account**, **Open manager** or **Quit**. It does not change Windows startup or existing shortcuts.
+
+## Sync and sorting
+
+Choose **Accounts → Sync all** to queue every profile, including hidden search results. The app processes one profile at a time, skips duplicate requests, and shows remaining jobs and cooldowns. Each card displays the last successful sync. Quitting the app stops pending work.
+
+![Rank sort and remaining profiles](images/batch-en.png)
+
+- **Favorites** restores the usual order. **Rank** uses Solo/Duo division and LP. **Win rate** uses all recorded results. **Region** groups servers. **Recent** uses launches recorded on this PC. Picker shortcuts keep their own order.
+- In **Settings**, enable **Sync all accounts when League Desk starts** and save. This requires a Riot API key and is off by default.
+- **Check GitHub** compares your version with the latest stable release on demand. Follow the link to download it manually. No Riot profile or API key is sent to GitHub.
+
+![Startup sync and update settings](images/settings-en.png)
 
 ## Statistics and champions
 

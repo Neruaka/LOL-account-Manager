@@ -86,6 +86,8 @@ impl Desk {
     }
 
     pub fn key_changed(&mut self) {
+        riot::cancel_sync();
+        self.pending_sync.clear();
         self.keys.generation += 1;
         self.keys.accepted = false;
         self.key_denied = false;
@@ -103,6 +105,12 @@ impl Desk {
         }
         self.key_denied = true;
         self.keys.accepted = false;
+        riot::cancel_sync();
+        if self.active_sync.is_some() {
+            self.keys.generation += 1;
+        }
+        self.pending_sync.clear();
+        self.resume_sync.extend(self.syncing.drain());
         self.invalidate();
         self.notify("Riot denied API access. Sync paused. Check key permissions or replace the key in Settings.",true);
         if self.data.open_portal {
