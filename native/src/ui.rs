@@ -1,6 +1,12 @@
+#[path = "picker.rs"]
+mod picker;
+#[path = "scout_ui.rs"]
+mod scout_ui;
 use super::*;
 #[path = "champion_ui.rs"]
 mod champion_ui;
+#[path = "dashboard.rs"]
+mod dashboard;
 use iced::{
     font::Weight,
     widget::{
@@ -372,6 +378,7 @@ impl Desk {
             match self.page {
                 Page::Home => self.home(),
                 Page::Stats => self.overview(),
+                Page::Progress => self.dashboard(),
                 Page::Champions => self.champion_view(),
                 Page::Settings => self.settings(),
                 Page::Details => self.details(),
@@ -384,18 +391,24 @@ impl Desk {
         } else {
             self.picker_view()
         };
-        body = body.push(
-            scrollable(
-                container(content)
-                    .padding(if main {
-                        iced::Padding::from([24, 26]).top(24. + 16. * (1. - self.progress).powi(3))
-                    } else {
-                        [22, 22].into()
-                    })
-                    .width(Fill),
-            )
-            .height(Fill),
-        );
+        if self.picker == Some(id) {
+            // The picker keeps search and shortcuts visible while its cards scroll.
+            body = body.push(content);
+        } else {
+            body = body.push(
+                scrollable(
+                    container(content)
+                        .padding(if main {
+                            iced::Padding::from([24, 26])
+                                .top(24. + 16. * (1. - self.progress).powi(3))
+                        } else {
+                            [22, 22].into()
+                        })
+                        .width(Fill),
+                )
+                .height(Fill),
+            );
+        }
         if let Some((note, bad, _)) = &self.notice {
             let (bg, fg) = if *bad { (0x3B202D, ROSE) } else { (SEA, MINT) };
             body = body.push(
@@ -433,7 +446,7 @@ impl Desk {
                 .spacing(13),
             )
             .width(Fill)
-            .padding([9, 14])
+            .padding([6, 14])
             .style(style(if selected { 5 } else { 3 }))
             .on_press(msg)
         };
@@ -454,7 +467,7 @@ impl Desk {
                 SOFT,
                 true
             ),
-            vertical_space().height(13),
+            vertical_space().height(6),
             button(
                 row![
                     glyph("\u{E768}", 15, BASE),
@@ -464,14 +477,17 @@ impl Desk {
                 .align_y(Center)
             )
             .width(Fill)
-            .padding([13, 17])
+            .padding([10, 17])
             .style(style(1))
             .on_press(Msg::Open(Win::Picker)),
             vertical_space().height(3),
             nav(
                 "\u{E716}",
                 self.l("Comptes", "Accounts"),
-                !matches!(self.page, Page::Stats | Page::Champions | Page::Settings),
+                !matches!(
+                    self.page,
+                    Page::Progress | Page::Stats | Page::Champions | Page::Settings
+                ),
                 Msg::Navigate(Page::Home)
             ),
             nav(
@@ -479,6 +495,12 @@ impl Desk {
                 self.l("Statistiques", "Statistics"),
                 self.page == Page::Stats,
                 Msg::Navigate(Page::Stats)
+            ),
+            nav(
+                "\u{E8EF}",
+                self.l("Progression", "Progress"),
+                self.page == Page::Progress,
+                Msg::Navigate(Page::Progress)
             ),
             nav(
                 "\u{E721}",
@@ -531,12 +553,12 @@ impl Desk {
                 false
             )
         ]
-        .spacing(7)
+        .spacing(4)
         .height(Fill);
         container(menu)
             .width(212)
             .height(Fill)
-            .padding([18, 16])
+            .padding([12, 16])
             .style(|_| surface(TOP, TOP, 0.))
             .into()
     }
@@ -1411,17 +1433,17 @@ impl Desk {
             sub(self.l("Activez cette option après avoir coché « Rester connecté » dans le client Riot. Un seul profil peut utiliser le lancement rapide. Vérifiez toujours l’ID Riot actif.","Enable only after choosing Stay Signed In for this account in Riot Client. One profile can use quick launch. Always check the active Riot ID."))
         ].spacing(6).into()
     }
-    fn picker_view(&self) -> El<'_> {
-        let mut list = column![
-            row![
-                brand(),
-                horizontal_space(),
-                action(self.l("Gestionnaire","Manager"), Msg::Navigate(Page::Home), 0)
-            ]
-            .align_y(Center),
-            h(self.l("Choisissez votre compte","Choose your account"), 26),
-            sub(self.l("Sélectionnez un profil ou appuyez sur 1 à 9. Déconnectez d’abord tout autre compte dans le client Riot.","Select a profile or press 1–9. Sign out of any other account in Riot Client first."))
+    fn selected_profile(&self) -> El<'_> {
+        let list = column![row![
+            brand(),
+            horizontal_space(),
+            action(
+                self.l("Gestionnaire", "Manager"),
+                Msg::Navigate(Page::Home),
+                0
+            )
         ]
+        .align_y(Center),]
         .spacing(14);
         if let Some(a) = self.account(&self.picked) {
             if let Some(until) = self.switch_until {
@@ -1475,298 +1497,6 @@ impl Desk {
                 .push(action(self.l("Choisir un autre profil","Choose another profile"), Msg::BackToPicker, 0))
                 .into();
         }
-        for (i, a) in self.picker_accounts().into_iter().enumerate() {
-            let line = row![
-                self.avatar(a),
-                column![
-                    h(title(a), 17),
-                    sub(riot_id(a)),
-                    if a.autofill {
-                        label(
-                            if a.submit_login {
-                                self.l("Saisie et connexion", "Autofill + sign in")
-                            } else {
-                                self.l("Saisie seule", "Autofill only")
-                            },
-                            13,
-                            MINT,
-                            true,
-                        )
-                    } else if self.data.remembered_id == a.id {
-                        label(self.l("Lancement rapide", "Quick launch"), 13, MINT, true)
-                    } else {
-                        label(self.tr(&rank(a)), 13, BLUE, true)
-                    }
-                ]
-                .spacing(3)
-                .width(Fill),
-                if i < 9 {
-                    chip((i + 1).to_string(), HI, BORDER)
-                } else {
-                    horizontal_space().width(2).into()
-                },
-                glyph("\u{E768}", 18, MINT)
-            ]
-            .align_y(Center)
-            .spacing(14);
-            list = list.push(
-                button(line)
-                    .on_press(Msg::Pick(a.id.clone()))
-                    .width(Fill)
-                    .padding(15)
-                    .style(style(4)),
-            );
-        }
-        if self.data.accounts.is_empty() {
-            list = list.push(action(
-                self.l("Ajouter votre premier compte", "Add your first account"),
-                Msg::New,
-                1,
-            ));
-        }
-        list.push(action(
-            self.l("Paramètres du lanceur", "Launcher settings"),
-            Msg::Navigate(Page::Settings),
-            0,
-        ))
-        .into()
-    }
-    fn roster(&self, game: &Live) -> El<'static> {
-        let mut list = column![].spacing(10);
-        let count: usize = game.teams.iter().map(|t| t.players.len()).sum();
-        list = list.push(
-            row![
-                chip(self.tr(&game.queue), MINT, SEA),
-                label(
-                    format!(
-                        "{}  ·  {} {}",
-                        game.champion,
-                        count,
-                        self.l("joueurs", "players")
-                    ),
-                    13,
-                    SOFT,
-                    false
-                ),
-                horizontal_space(),
-                label(self.l("RANG SOLO", "SOLO RANK"), 11, SOFT, true)
-            ]
-            .spacing(10)
-            .align_y(Center),
-        );
-        for team in &game.teams {
-            let mine = team.players.iter().any(|p| p.is_me);
-            let (fg, bg) = if mine {
-                (MINT, 0x103036)
-            } else {
-                (BLUE, 0x1B2B4A)
-            };
-            let title = match team.id {
-                None => self.l("Participants", "Participants").to_owned(),
-                Some(_) if mine => self.l("Mon équipe", "My team").to_owned(),
-                Some(_) if game.teams.len() == 2 => {
-                    self.l("Équipe adverse", "Opposing team").to_owned()
-                }
-                Some(id) => format!("{} {id}", self.l("Équipe", "Team")),
-            };
-            let mut rows = column![row![
-                label(title, 15, fg, true),
-                horizontal_space(),
-                label(team.players.len().to_string(), 13, fg, true)
-            ]
-            .align_y(Center)]
-            .spacing(6);
-            for p in &team.players {
-                let name = if p.is_me {
-                    self.l("Vous", "You").into()
-                } else if p.bot || p.name == "Hidden player" {
-                    self.tr(&p.name)
-                } else {
-                    short(&p.name, 20)
-                };
-                let mut details = column![label(
-                    &p.champion,
-                    14,
-                    if p.is_me { MINT } else { HI },
-                    true
-                )]
-                .width(FillPortion(5));
-                if !p.spells.is_empty() {
-                    details = details.push(label(
-                        p.spells
-                            .iter()
-                            .map(|s| self.tr(s))
-                            .collect::<Vec<_>>()
-                            .join(" · "),
-                        11,
-                        SOFT,
-                        false,
-                    ));
-                }
-                let line = row![
-                    details,
-                    container(label(name, 13, if p.is_me { MINT } else { SOFT }, p.is_me))
-                        .width(FillPortion(4)),
-                    container(label(
-                        self.tr(&p.rank),
-                        13,
-                        if p.rank == "Unranked" || p.rank == "—" {
-                            SOFT
-                        } else {
-                            fg
-                        },
-                        true
-                    ))
-                    .align_right(98)
-                ]
-                .spacing(7)
-                .align_y(Center);
-                rows = rows.push(
-                    container(line)
-                        .padding([4, 8])
-                        .style(|_| surface(TOP, TOP, 7.)),
-                );
-            }
-            list = list.push(
-                container(rows)
-                    .width(Fill)
-                    .padding(12)
-                    .style(move |_| gradient(bg, PANEL, BORDER)),
-            );
-        }
         list.into()
-    }
-    fn companion_view(&self) -> El<'_> {
-        let demo = self.demo;
-        let mut page = column![row![
-            h(self.l("En direct", "Live scout"), 24),
-            horizontal_space(),
-            action(
-                if demo.is_some() {
-                    self.l("Quitter la démo", "Exit demo")
-                } else {
-                    self.l("Démo", "Demo")
-                },
-                Msg::Demo(if demo.is_some() { None } else { Some(0) }),
-                0
-            )
-        ]
-        .align_y(Center)]
-        .spacing(12);
-        if let Some(mode) = demo {
-            let mut tabs = row![].spacing(6);
-            for (i, title) in ["5v5", "ARAM", self.l("Arène", "Arena"), "Swarm"]
-                .iter()
-                .enumerate()
-            {
-                tabs = tabs.push(action(
-                    *title,
-                    Msg::Demo(Some(i)),
-                    if mode == i { 5 } else { 0 },
-                ));
-            }
-            return page
-                .push(label(
-                    self.l("DÉMO   /   Données fictives", "DEMO   /   Sample data"),
-                    12,
-                    GOLD,
-                    true,
-                ))
-                .push(tabs)
-                .push(self.roster(&scout::demo(mode)))
-                .into();
-        }
-        if self.key_denied || self.data.api_key.is_empty() {
-            let info = if self.key_denied {
-                self.l(
-                    "Suivi suspendu. Vérifiez la clé dans les paramètres.",
-                    "Live checks paused. Check your key in Settings.",
-                )
-            } else {
-                self.l("Ajoutez une clé API Riot, puis synchronisez vos profils. La démo fonctionne sans clé.","Add a Riot API key, then sync your profiles. The demo works without a key.")
-            };
-            return page
-                .push(tile(
-                    column![
-                        h(self.l("Suivre une partie", "Track a game"), 19),
-                        sub(info),
-                        action(
-                            self.l("Paramètres", "Settings"),
-                            Msg::Navigate(Page::Settings),
-                            1
-                        )
-                    ]
-                    .spacing(12),
-                ))
-                .into();
-        }
-        if self.data.accounts.is_empty() {
-            return page
-                .push(action(
-                    self.l("Ajouter un compte", "Add account"),
-                    Msg::Navigate(Page::Home),
-                    1,
-                ))
-                .into();
-        }
-        page = page.push(
-            row![
-                sub(format!(
-                    "{} {} s",
-                    self.l("Suivi toutes les", "Checks every"),
-                    self.data.poll_seconds
-                )),
-                horizontal_space(),
-                action(
-                    if self.polling.is_empty() {
-                        self.l("Actualiser", "Refresh")
-                    } else {
-                        self.l("Vérification…", "Checking…")
-                    },
-                    Msg::Refresh,
-                    0
-                )
-            ]
-            .align_y(Center),
-        );
-        let mut accounts = self.sorted();
-        accounts.sort_by_key(|a| !matches!(self.live.get(&a.id), Some(Ok(Some(_)))));
-        for a in accounts {
-            let top = row![h(title(a), 16), horizontal_space(), self.status(a)].align_y(Center);
-            match self.live.get(&a.id) {
-                Some(Ok(Some(game))) => page = page.push(top).push(self.roster(game)),
-                Some(Err(e)) => {
-                    page = page.push(tile(
-                        column![top, label(self.tr(e), 13, GOLD, false)].spacing(6),
-                    ))
-                }
-                _ if a.puuid.is_empty() && a.live_enabled => {
-                    page = page.push(tile(
-                        column![
-                            top,
-                            action(
-                                self.l("Synchroniser", "Sync account"),
-                                Msg::Sync(a.id.clone()),
-                                0
-                            )
-                        ]
-                        .spacing(8),
-                    ))
-                }
-                _ => {
-                    page = page.push(
-                        container(top)
-                            .padding(12)
-                            .width(Fill)
-                            .style(|_| surface(PANEL, BORDER, 10.)),
-                    )
-                }
-            }
-        }
-        page.push(sub(self.l(
-            "Les groupes et joueurs visibles dépendent des données Riot. TFT est exclu.",
-            "Groups and visible players depend on Riot data. TFT is excluded.",
-        )))
-        .into()
     }
 }

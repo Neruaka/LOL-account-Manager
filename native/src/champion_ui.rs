@@ -1,8 +1,8 @@
 //! Champion results use only games attributable to the selected champion.
 //! Mastery is Riot's latest lifetime reading regardless of the match filters.
 use super::*;
-use iced::widget::column;
 use crate::stats::{Filter, Totals};
+use iced::widget::column;
 
 #[derive(Clone, PartialEq, Eq)]
 struct Choice(String, Filter);

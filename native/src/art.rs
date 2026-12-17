@@ -258,6 +258,7 @@ fn emblem(rank: &'static str) -> Option<Vec<u8>> {
 pub enum Asset {
     Profile(u32),
     Champion(String),
+    Spell(&'static str),
     Tier(&'static str),
 }
 fn champion_icon(key: &str) -> Option<Vec<u8>> {
@@ -291,7 +292,37 @@ fn champion_icon(key: &str) -> Option<Vec<u8>> {
     })
 }
 
+pub fn spell_asset(name: &str) -> Option<Asset> {
+    Some(Asset::Spell(match name {
+        "Flash" => "SummonerFlash",
+        "Exhaust" => "SummonerExhaust",
+        "Heal" => "SummonerHeal",
+        "Smite" => "SummonerSmite",
+        "Barrier" => "SummonerBarrier",
+        "Teleport" => "SummonerTeleport",
+        "Ignite" => "SummonerDot",
+        "Cleanse" => "SummonerBoost",
+        "Ghost" => "SummonerHaste",
+        "Mark" => "SummonerSnowball",
+        _ => return None,
+    }))
+}
 impl crate::Desk {
+    pub(crate) fn spell(&self, name: &str, size: f32) -> iced::Element<'static, crate::Msg> {
+        if let Some(icon) = spell_asset(name).and_then(|id| self.images.get(&id)) {
+            return iced::widget::image(icon.clone())
+                .width(size)
+                .height(size)
+                .into();
+        }
+        iced::widget::container(
+            iced::widget::text(name.chars().take(1).collect::<String>()).size(12),
+        )
+        .center_x(size)
+        .center_y(size)
+        .into()
+    }
+
     pub(crate) fn portrait(&self, name: &str, size: f32) -> iced::Element<'static, crate::Msg> {
         if let Some(icon) = self.images.get(&Asset::champion(name)) {
             return iced::widget::image(icon.clone())
@@ -328,6 +359,12 @@ pub fn worker(tx: std::sync::mpsc::Sender<crate::ResultMsg>) -> std::sync::mpsc:
     std::thread::spawn(move || {
         while let Ok(asset) = recv.recv() {
             let bytes = match asset {
+                Asset::Spell(code) => cached(&format!("spell-{code}.png"), || {
+                    download(
+                        &format!("cdn/{}/img/spell/{code}.png", current_patch()),
+                        MAX_BYTES,
+                    )
+                }),
                 Asset::Champion(ref key) => champion_icon(key),
                 Asset::Profile(id) => profile(id),
                 Asset::Tier(rank) => emblem(rank),
