@@ -1,4 +1,4 @@
-# League Desk 0.6.2 pour Windows
+# League Desk 0.7.0-alpha.1 pour Windows
 
 [Guide technique en anglais](README.md)
 
@@ -16,6 +16,28 @@ Les profils, rangs et résultats illustrés sont fictifs.
 2. Pour récupérer tes anciens comptes, utilise **Importer mes anciens comptes** avant d’ajouter un profil. Sinon, clique sur **Ajouter un compte** et indique séparément le nom de jeu, le tag et le serveur. Les identifiants de connexion et la clé API sont facultatifs.
 3. Lance **Play League.exe** et choisis un profil à la souris ou avec les touches **1 à 9**. Le raccourci de l’application permet de choisir avant le lancement. Si tu ouvres League directement, la détection peut intervenir après la connexion.
 4. Si le client est introuvable, ouvre **Paramètres** et renseigne le chemin complet vers `RiotClientServices.exe`. Le bouton **Quitter** ferme complètement le gestionnaire. La croix laisse l’application active dans la zone de notification.
+
+## Statistiques et champions · 0.7 en développement
+
+La 0.7 est une préversion séparée de la 0.6.2. Les deux utilisent le même coffre. Quitte l’application et sauvegarde ton coffre avant de changer de version. Réenregistrer avec une version antérieure peut supprimer les nouvelles données cumulées.
+
+### Statistiques
+
+![Classement sur quatre comptes fictifs](images/stats.png)
+
+- **Comptes** inclut tous les profils du coffre. Le tableau classe les comptes par rang Solo/Duo officiel puis par PL. Les comptes non classés et non synchronisés figurent à la fin.
+- **Rang moyen** donne un poids identique à chaque profil classé. Les divisions officielles sont prises dans l’ordre de Fer IV à Diamant I, puis Maître, Grand Maître et Challenger. La moyenne est arrondie à la division la plus proche, vers le haut en cas d’égalité. Les PL servent à départager les comptes au classement. Aucune estimation du MMR caché.
+- **Victoires** divise les victoires cumulées par les parties enregistrées, tous modes LoL confondus. Par exemple, 1 victoire sur 1 et 4 sur 9 donnent 5 sur 10, soit 50 %. Un tiret indique qu’aucun résultat n’est disponible. Une partie identifiée n’est comptée qu’une fois par compte.
+
+[Exemple sur 18 comptes fictifs](images/stats18.png) · [Liste des champions joués](images/champions.png)
+
+### Champions
+
+![Recherche d’Evelynn avec les cartes des comptes correspondants](images/evelynn.png)
+
+Sélectionne un champion ou saisis son nom. La recherche ignore les majuscules, espaces et apostrophes. Un nom exact est prioritaire. Les cartes conservent les mêmes boutons et les mêmes statistiques générales que la page **Comptes**.
+
+Le gestionnaire reprend l’historique local et les parties importées. Chaque synchronisation demande les 20 derniers identifiants de partie. Le suivi en direct retient aussi le champion du compte suivi dès qu’il est identifié. Le résultat entre dans le taux après synchronisation de la partie terminée. Les champions et résultats restent dans le coffre chiffré même après la sortie des 100 dernières fiches détaillées. La recherche ne couvre pas les parties que l’application n’a jamais observées. Changer d’identité ou de région réinitialise ces données du profil.
 
 ## Cartes et personnalisation en 0.6
 

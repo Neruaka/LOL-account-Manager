@@ -10,6 +10,7 @@ mod riot;
 mod scout;
 mod session;
 mod shortcut;
+mod stats;
 mod store;
 mod tray;
 mod trusted_client;
@@ -33,6 +34,8 @@ const REGIONS: &[&str] = &[
 #[derive(Copy, Clone, PartialEq)]
 enum Page {
     Home,
+    Stats,
+    Champions,
     Details,
     Edit,
     Settings,
@@ -58,6 +61,7 @@ enum Field {
     Poll,
     Timeout,
     Search,
+    Champion,
 }
 #[derive(Clone)]
 enum Msg {
@@ -151,6 +155,7 @@ struct Desk {
     draft: Account,
     prefs: Preferences,
     search: String,
+    champion_query: String,
     reveal: bool,
     notice: Option<(String, bool, Instant)>,
     picked: String,
@@ -212,7 +217,13 @@ fn start() -> Result<(), String> {
         .run_with(move || (desk, task))
         .map_err(|e| e.to_string())
 }
-fn create_desk(store: Store, legacy: PathBuf, data: Data, events: Receiver<tray::Event>) -> Desk {
+fn create_desk(
+    store: Store,
+    legacy: PathBuf,
+    mut data: Data,
+    events: Receiver<tray::Event>,
+) -> Desk {
+    stats::seed(&mut data.accounts);
     let now = Instant::now();
     let (tx, rx) = mpsc::channel();
     Desk {
@@ -231,6 +242,7 @@ fn create_desk(store: Store, legacy: PathBuf, data: Data, events: Receiver<tray:
         draft: Account::default(),
         prefs: Preferences::from(&data),
         search: String::new(),
+        champion_query: String::new(),
         reveal: false,
         notice: None,
         picked: String::new(),
@@ -539,6 +551,10 @@ impl Desk {
                     if let Some(a) = d.accounts.iter_mut().find(|a| a.id == id) {
                         match result {
                             Ok(new) if identity(a) == identity(&new) => {
+                                if !a.puuid.is_empty() && a.puuid != new.puuid {
+                                    a.record = Default::default();
+                                }
+                                a.record.capture(&new.matches);
                                 a.puuid = new.puuid;
                                 a.icon_id = new.icon_id;
                                 a.rank = new.rank;
@@ -569,6 +585,18 @@ impl Desk {
                     }
                     let was_live = matches!(self.live.get(&id), Some(Ok(Some(_))));
                     let now_live = matches!(&r, Ok(Some(_)));
+                    if let Ok(Some(game)) = &r {
+                        if self
+                            .account(&id)
+                            .is_some_and(|a| a.record.is_new(&game.champion))
+                        {
+                            let mut d = self.data.clone();
+                            if let Some(a) = d.accounts.iter_mut().find(|a| a.id == id) {
+                                a.record.observe(&game.champion);
+                                self.persist(d);
+                            }
+                        }
+                    }
                     self.live.insert(id.clone(), r);
                     if now_live {
                         self.demo = None;
@@ -685,6 +713,7 @@ impl Desk {
                 Field::Timeout => self.prefs.timeout = v,
                 Field::Poll => self.prefs.poll = v,
                 Field::Search => self.search = v,
+                Field::Champion => self.champion_query = v,
             },
             Msg::New => {
                 self.go(Page::Edit);
@@ -937,6 +966,7 @@ impl Desk {
                 }
                 match self.store.import_legacy(&self.legacy) {
                     Ok(mut old) => {
+                        stats::seed(&mut old.accounts);
                         old.watch = self.data.watch;
                         old.english = self.data.english;
                         old.sign_in_seconds = self.data.sign_in_seconds;
@@ -1040,12 +1070,14 @@ fn upsert(d: &mut Data, mut input: Account) -> Result<String, String> {
         }
         if identity(a) != identity(&input) {
             input.icon_id = None;
+            input.record = Default::default();
             input.puuid.clear();
             input.rank.clear();
             input.lp = 0;
             input.last_sync.clear();
             input.matches.clear();
         } else {
+            input.record = a.record.clone();
             input.icon_id = a.icon_id;
             input.puuid = a.puuid.clone();
             input.rank = a.rank.clone();
@@ -1114,15 +1146,18 @@ mod tests {
         upsert(&mut d, profile()).unwrap();
         let mut a = d.accounts[0].clone();
         d.accounts[0].puuid = "old".into();
+        d.accounts[0].record.observe("Evelynn");
         d.accounts[0].favorite = true;
         d.remembered_id = a.id.clone();
         a.label = "Second".into();
         upsert(&mut d, a.clone()).unwrap();
         assert_eq!(d.accounts[0].puuid, "old");
+        assert!(d.accounts[0].record.played("eve"));
         assert_eq!(d.remembered_id, a.id);
         a.tag = "NEW".into();
         upsert(&mut d, a).unwrap();
         assert!(d.accounts[0].puuid.is_empty() && d.accounts[0].favorite);
+        assert!(!d.accounts[0].record.played("eve"));
         assert!(d.remembered_id.is_empty());
     }
     #[test]

@@ -1,4 +1,4 @@
-# League Desk 0.6.2 for Windows
+# League Desk 0.7.0-alpha.1 for Windows
 
 [Guide en français](README.fr.md)
 
@@ -17,6 +17,24 @@ League Desk is a local profile manager built with Rust, Iced and SQLite. You can
 3. Choose **Play League** and select a profile. You can also use keys **1–9** or the tray menu. **Esc** dismisses the picker. If the launcher cannot be found, set the full local path to `RiotClientServices.exe` in **Settings**.
 4. Sign in through Riot Client and check the active Riot ID before clicking **Play**. [Riot's client FAQ](https://support.riotgames.com/en-us/riot/client/riot-client-faq) explains the PC launch flow.
 5. The manager stays in the tray when closed. Left-click the icon to open it. Right-click for **Choose account**, **Open manager** or **Quit**. It does not change Windows startup or existing shortcuts.
+
+## Statistics and champions
+
+This 0.7 preview uses the same vault as 0.6.2. Quit and back up your vault before switching versions. Older versions can discard cumulative statistics on save.
+
+![Statistics on sample accounts](images/stats-en.png)
+
+**Statistics** lists every profile in descending order of official Solo/Duo division and LP. Profiles without rank data appear last. Average rank weights ranked accounts equally, rounds to the nearest official division and rounds half steps up. Each division from Iron IV through Diamond I counts as one step, followed by Master, Grandmaster and Challenger. LP only breaks ties in the table. No hidden rating is estimated.
+
+Overall win rate divides all recorded wins by all recorded League games across profiles and modes. For example, 1 of 1 and 4 of 9 produce 5 of 10, or 50%. Match IDs are deduplicated per account. A dash means no results.
+
+![Champion search using the same profile cards](images/eve-en.png)
+
+[Example with 18 fictional accounts](images/stats18.png) · [Champion list](images/champions.png)
+
+**Champions** accepts a partial name or a click on a known champion. Exact names take priority. Search ignores case, spaces and punctuation. The matching cards show account-wide information and the usual actions.
+
+Imported games and local history seed the record. Each sync looks up the latest 20 match IDs. Live tracking also records the tracked player's champion when identified. A win or loss counts after the finished match is synced. Champion names and match results persist in the encrypted vault beyond the 100 detailed games. Unobserved games are absent. Changing profile identity or server resets that record.
 
 ## Dashboard and artwork
 

@@ -1,6 +1,6 @@
 # League Desk · LoL Account Manager
 
-A Windows desktop manager for your own League of Legends profiles. This repository contains the native Rust preview **0.6.2** alongside the original Tauri application. Both use local storage and have separate databases.
+A Windows desktop manager for your own League of Legends profiles. This repository contains the native Rust preview **0.7.0-alpha.1** alongside the original Tauri application. Both use local storage and have separate databases.
 
 [Guide en français](native/README.fr.md) · [Native application guide](native/README.md) · [Original app and migration](docs/legacy.md)
 
@@ -24,6 +24,14 @@ cargo build --locked --release
 ```
 
 The app opens in French. Select **EN** at the bottom of the sidebar for the English labels below. Use **Add account** for a new profile. If migrating an existing installation, use **Import previous accounts** on the empty dashboard first. Start `play-league.exe` to choose a profile before opening Riot Client. Keep both binaries together. The installers in [release](release/) belong to the legacy app.
+
+## On the 0.7 development branch
+
+The public release line is still 0.6.x. This preview adds an account leaderboard, the average of official Solo/Duo divisions and an overall win rate weighted by recorded games. **Champions** filters the same account cards by champions observed on your profiles.
+
+![Statistics across fictional accounts](native/images/stats.png)
+
+[Champion search example](native/images/evelynn.png) · [Calculation and data coverage](native/README.md#statistics-and-champions)
 
 ## Live scout in 0.6.2
 

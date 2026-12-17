@@ -187,6 +187,7 @@ fn read_legacy(db: &Connection) -> rusqlite::Result<Data> {
             lp: row.get(11)?,
             last_sync: row.get(12)?,
             matches,
+            record: Default::default(),
             favorite: false,
             autofill: false,
             submit_login: false,
