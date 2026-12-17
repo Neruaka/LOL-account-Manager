@@ -1,6 +1,6 @@
 # League Desk · LoL Account Manager
 
-A Windows desktop manager for your own League of Legends profiles. This repository contains the native Rust preview **0.6.1** alongside the original Tauri application. Both use local storage and have separate databases.
+A Windows desktop manager for your own League of Legends profiles. This repository contains the native Rust preview **0.6.2** alongside the original Tauri application. Both use local storage and have separate databases.
 
 [Guide en français](native/README.fr.md) · [Native application guide](native/README.md) · [Original app and migration](docs/legacy.md)
 
@@ -25,6 +25,12 @@ cargo build --locked --release
 
 The app opens in French. Select **EN** at the bottom of the sidebar for the English labels below. Use **Add account** for a new profile. If migrating an existing installation, use **Import previous accounts** on the empty dashboard first. Start `play-league.exe` to choose a profile before opening Riot Client. Keep both binaries together. The installers in [release](release/) belong to the legacy app.
 
+## Live scout in 0.6.2
+
+Open **En direct → Démo** or **Companion → Demo** to explore four offline examples without League, a profile or an API key. Live games appear first. The companion groups all participants reported by League Spectator v5. It supports multiple teams, unknown queues, bots and incomplete rosters. Availability depends on Riot. Teamfight Tactics is excluded.
+
+![Live roster demo with champions, spells and solo ranks](native/images/scout-en.png)
+
 ## Version 0.6
 
 The dashboard uses two-column cards, customizable colors, a recent-results strip and animated page transitions. Switch languages with **FR** or **EN**. The choice persists for the dashboard, picker, live companion and tray. Riot profile icons and League rank emblems load in the background when available. Initials and text remain available offline. See [visuals and caching](native/README.md#dashboard-and-artwork) for sources and storage.
@@ -35,7 +41,7 @@ Version 0.6.1 fixes the official rank archive download and caches all ten emblem
 
 Create a personal desktop shortcut from **Settings**. When League is open and a profile switch or autofill is requested, the picker holds the selection for 90 seconds while you sign out and close League. Click **Continue** to resume. The form timeout is adjustable from 10 to 60 seconds.
 
-## What version 0.6.1 automates
+## What League Desk automates
 
 | Feature | Behavior |
 | --- | --- |

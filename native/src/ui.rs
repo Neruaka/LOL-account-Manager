@@ -1284,104 +1284,241 @@ impl Desk {
         ))
         .into()
     }
+    fn roster(&self, game: &Live) -> El<'static> {
+        let mut list = column![].spacing(10);
+        let count: usize = game.teams.iter().map(|t| t.players.len()).sum();
+        list = list.push(
+            row![
+                chip(self.tr(&game.queue), MINT, SEA),
+                label(
+                    format!(
+                        "{}  ·  {} {}",
+                        game.champion,
+                        count,
+                        self.l("joueurs", "players")
+                    ),
+                    13,
+                    SOFT,
+                    false
+                ),
+                horizontal_space(),
+                label(self.l("RANG SOLO", "SOLO RANK"), 11, SOFT, true)
+            ]
+            .spacing(10)
+            .align_y(Center),
+        );
+        for team in &game.teams {
+            let mine = team.players.iter().any(|p| p.is_me);
+            let (fg, bg) = if mine {
+                (MINT, 0x103036)
+            } else {
+                (BLUE, 0x1B2B4A)
+            };
+            let title = match team.id {
+                None => self.l("Participants", "Participants").to_owned(),
+                Some(_) if mine => self.l("Mon équipe", "My team").to_owned(),
+                Some(_) if game.teams.len() == 2 => {
+                    self.l("Équipe adverse", "Opposing team").to_owned()
+                }
+                Some(id) => format!("{} {id}", self.l("Équipe", "Team")),
+            };
+            let mut rows = column![row![
+                label(title, 15, fg, true),
+                horizontal_space(),
+                label(team.players.len().to_string(), 13, fg, true)
+            ]
+            .align_y(Center)]
+            .spacing(6);
+            for p in &team.players {
+                let name = if p.is_me {
+                    self.l("Vous", "You").into()
+                } else if p.bot || p.name == "Hidden player" {
+                    self.tr(&p.name)
+                } else {
+                    short(&p.name, 20)
+                };
+                let mut details = column![label(
+                    &p.champion,
+                    14,
+                    if p.is_me { MINT } else { HI },
+                    true
+                )]
+                .width(FillPortion(5));
+                if !p.spells.is_empty() {
+                    details = details.push(label(
+                        p.spells
+                            .iter()
+                            .map(|s| self.tr(s))
+                            .collect::<Vec<_>>()
+                            .join(" · "),
+                        11,
+                        SOFT,
+                        false,
+                    ));
+                }
+                let line = row![
+                    details,
+                    container(label(name, 13, if p.is_me { MINT } else { SOFT }, p.is_me))
+                        .width(FillPortion(4)),
+                    container(label(
+                        self.tr(&p.rank),
+                        13,
+                        if p.rank == "Unranked" || p.rank == "—" {
+                            SOFT
+                        } else {
+                            fg
+                        },
+                        true
+                    ))
+                    .align_right(98)
+                ]
+                .spacing(7)
+                .align_y(Center);
+                rows = rows.push(
+                    container(line)
+                        .padding([4, 8])
+                        .style(|_| surface(TOP, TOP, 7.)),
+                );
+            }
+            list = list.push(
+                container(rows)
+                    .width(Fill)
+                    .padding(12)
+                    .style(move |_| gradient(bg, PANEL, BORDER)),
+            );
+        }
+        list.into()
+    }
     fn companion_view(&self) -> El<'_> {
+        let demo = self.demo;
         let mut page = column![row![
-            h(self.l("Suivi en direct", "Live companion"), 23),
+            h(self.l("En direct", "Live scout"), 24),
             horizontal_space(),
             action(
-                if self.polling.is_empty() {
-                    self.l("Actualiser", "Refresh")
+                if demo.is_some() {
+                    self.l("Quitter la démo", "Exit demo")
                 } else {
-                    self.l("Vérification…", "Checking…")
+                    self.l("Démo", "Demo")
                 },
-                Msg::Refresh,
+                Msg::Demo(if demo.is_some() { None } else { Some(0) }),
                 0
             )
         ]
         .align_y(Center)]
-        .spacing(14);
-        if self.key_denied {
+        .spacing(12);
+        if let Some(mode) = demo {
+            let mut tabs = row![].spacing(6);
+            for (i, title) in ["5v5", "ARAM", self.l("Arène", "Arena"), "Swarm"]
+                .iter()
+                .enumerate()
+            {
+                tabs = tabs.push(action(
+                    *title,
+                    Msg::Demo(Some(i)),
+                    if mode == i { 5 } else { 0 },
+                ));
+            }
             return page
-                .push(sub(self.l(
-                    "Suivi suspendu. Vérifiez ou remplacez la clé dans les paramètres.",
-                    "Live checks paused. Validate or replace the key in Settings.",
-                )))
-                .push(action(
-                    self.l("Paramètres", "Settings"),
-                    Msg::Navigate(Page::Settings),
-                    1,
+                .push(label(
+                    self.l("DÉMO   /   Données fictives", "DEMO   /   Sample data"),
+                    12,
+                    GOLD,
+                    true,
                 ))
+                .push(tabs)
+                .push(self.roster(&scout::demo(mode)))
                 .into();
         }
-        if self.data.api_key.is_empty() {
+        if self.key_denied || self.data.api_key.is_empty() {
+            let info = if self.key_denied {
+                self.l(
+                    "Suivi suspendu. Vérifiez la clé dans les paramètres.",
+                    "Live checks paused. Check your key in Settings.",
+                )
+            } else {
+                self.l("Ajoutez une clé API Riot, puis synchronisez vos profils. La démo fonctionne sans clé.","Add a Riot API key, then sync your profiles. The demo works without a key.")
+            };
             return page
-                .push(sub(self.l(
-                    "Ajoutez une clé API Riot et synchronisez vos profils pour suivre les parties.",
-                    "Add a Riot API key, then sync your profiles to see live games.",
-                )))
-                .push(action(
-                    self.l("Paramètres", "Settings"),
-                    Msg::Navigate(Page::Settings),
-                    1,
+                .push(tile(
+                    column![
+                        h(self.l("Suivre une partie", "Track a game"), 19),
+                        sub(info),
+                        action(
+                            self.l("Paramètres", "Settings"),
+                            Msg::Navigate(Page::Settings),
+                            1
+                        )
+                    ]
+                    .spacing(12),
                 ))
                 .into();
         }
         if self.data.accounts.is_empty() {
             return page
-                .push(sub(self.l(
-                    "Ajoutez d’abord un compte dans le gestionnaire.",
-                    "Add an account in the manager first.",
-                )))
                 .push(action(
-                    self.l("Ouvrir le gestionnaire", "Open manager"),
+                    self.l("Ajouter un compte", "Add account"),
                     Msg::Navigate(Page::Home),
-                    0,
+                    1,
                 ))
                 .into();
         }
-        for a in self.sorted() {
-            let mut item =
-                column![row![h(title(a), 18), horizontal_space(), self.status(a)].align_y(Center)]
-                    .spacing(12);
+        page = page.push(
+            row![
+                sub(format!(
+                    "{} {} s",
+                    self.l("Suivi toutes les", "Checks every"),
+                    self.data.poll_seconds
+                )),
+                horizontal_space(),
+                action(
+                    if self.polling.is_empty() {
+                        self.l("Actualiser", "Refresh")
+                    } else {
+                        self.l("Vérification…", "Checking…")
+                    },
+                    Msg::Refresh,
+                    0
+                )
+            ]
+            .align_y(Center),
+        );
+        let mut accounts = self.sorted();
+        accounts.sort_by_key(|a| !matches!(self.live.get(&a.id), Some(Ok(Some(_)))));
+        for a in accounts {
+            let top = row![h(title(a), 16), horizontal_space(), self.status(a)].align_y(Center);
             match self.live.get(&a.id) {
-                Some(Ok(Some(game))) => {
-                    item = item
-                        .push(label(
-                            format!("{}   /   {}", game.champion, self.tr(&game.queue)),
-                            15,
-                            MINT,
-                            true,
-                        ))
-                        .push(sub(self.l("Adversaires", "Opponents")));
-                    for enemy in &game.opponents {
-                        item = item.push(
-                            row![
-                                column![h(short(&enemy.name, 22), 14), sub(&enemy.champion)]
-                                    .spacing(3)
-                                    .width(Fill),
-                                label(self.tr(&enemy.rank), 13, BLUE, true)
-                            ]
-                            .spacing(10)
-                            .align_y(Center),
-                        );
-                    }
-                }
-                Some(Err(e)) => item = item.push(label(self.tr(e), 14, GOLD, false)),
-                _ if a.puuid.is_empty() && a.live_enabled => {
-                    item = item.push(action(
-                        self.l("Synchroniser le compte", "Sync account"),
-                        Msg::Sync(a.id.clone()),
-                        0,
+                Some(Ok(Some(game))) => page = page.push(top).push(self.roster(game)),
+                Some(Err(e)) => {
+                    page = page.push(tile(
+                        column![top, label(self.tr(e), 13, GOLD, false)].spacing(6),
                     ))
                 }
-                _ => {}
+                _ if a.puuid.is_empty() && a.live_enabled => {
+                    page = page.push(tile(
+                        column![
+                            top,
+                            action(
+                                self.l("Synchroniser", "Sync account"),
+                                Msg::Sync(a.id.clone()),
+                                0
+                            )
+                        ]
+                        .spacing(8),
+                    ))
+                }
+                _ => {
+                    page = page.push(
+                        container(top)
+                            .padding(12)
+                            .width(Fill)
+                            .style(|_| surface(PANEL, BORDER, 10.)),
+                    )
+                }
             }
-            page = page.push(tile(item));
         }
-        page.push(sub(format!(
-            "{} {} s",
-            self.l("Vérification toutes les", "Checks every"),
-            self.data.poll_seconds
+        page.push(sub(self.l(
+            "Les groupes et joueurs visibles dépendent des données Riot. TFT est exclu.",
+            "Groups and visible players depend on Riot data. TFT is excluded.",
         )))
         .into()
     }

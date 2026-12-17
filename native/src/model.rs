@@ -58,11 +58,19 @@ pub struct Match {
 pub struct Live {
     pub champion: String,
     pub queue: String,
-    pub opponents: Vec<Opponent>,
+    pub teams: Vec<LiveTeam>,
+}
+#[derive(Clone, Debug, Default)]
+pub struct LiveTeam {
+    pub id: Option<i32>,
+    pub players: Vec<LivePlayer>,
 }
 
 #[derive(Clone, Debug, Default)]
-pub struct Opponent {
+pub struct LivePlayer {
+    pub is_me: bool,
+    pub bot: bool,
+    pub spells: Vec<String>,
     pub name: String,
     pub champion: String,
     pub rank: String,

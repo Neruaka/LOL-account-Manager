@@ -1,5 +1,5 @@
 //! Blocking Riot requests. Call only from the background worker.
-use crate::model::{Account, Live, Match, Opponent};
+use crate::model::{Account, Live, Match};
 use chrono::{DateTime, Utc};
 use reqwest::{blocking::Client, header::HeaderValue, redirect::Policy, StatusCode};
 use serde::{de::DeserializeOwned, Deserialize};
@@ -197,14 +197,32 @@ fn solo_rank(entries: Vec<LeagueEntry>) -> (String, i32) {
     (label, solo.league_points)
 }
 
-fn queue(id: i32) -> String {
+pub(crate) fn queue(id: i32) -> String {
     match id {
         400 => "Normal Draft",
         420 => "Ranked Solo/Duo",
         430 => "Normal Blind",
         440 => "Ranked Flex",
         450 => "ARAM",
-        490 => "Swiftplay",
+        0 => "Custom",
+        480 => "Swiftplay",
+        490 => "Quickplay",
+        700 => "Clash",
+        720 => "ARAM Clash",
+        800 | 810 | 820 | 830 | 840 | 850 | 870 | 880 | 890 => "Co-op vs AI",
+        900 => "ARURF",
+        910 => "Ascension",
+        920 => "Poro King",
+        940 => "Nexus Siege",
+        950 | 960 => "Doom Bots",
+        1020 => "One for All",
+        1200 | 1300 => "Nexus Blitz",
+        1400 => "Ultimate Spellbook",
+        1810 | 1820 | 1830 | 1840 => "Swarm",
+        1900 => "URF",
+        2000 | 2010 | 2020 => "Tutorial",
+        2300 => "Brawl",
+        2400 => "ARAM · Mayhem",
         1700 | 1710 => "Arena",
         _ => return format!("Queue {id}"),
     }
@@ -351,21 +369,7 @@ pub fn sync(key: &str, account: &Account) -> Result<Account, String> {
     })
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Game {
-    game_queue_config_id: i32,
-    participants: Vec<Participant>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Participant {
-    team_id: i32,
-    puuid: Option<String>,
-    riot_id: Option<String>,
-    champion_id: i32,
-}
+type Game = crate::scout::Game;
 
 type Champions = HashMap<i32, String>;
 
@@ -446,50 +450,6 @@ fn opponent_rank(api: &Api, puuid: &str) -> String {
     rank
 }
 
-impl Game {
-    fn summary(
-        &self,
-        puuid: &str,
-        champions: &Champions,
-        rank: impl Fn(&str) -> String,
-    ) -> Result<Live, String> {
-        let me = self
-            .participants
-            .iter()
-            .find(|p| p.puuid.as_deref() == Some(puuid))
-            .ok_or("Riot did not identify this player in the live game.")?;
-        let champion = |id| {
-            champions
-                .get(&id)
-                .cloned()
-                .unwrap_or_else(|| format!("Champion {id}"))
-        };
-        let opponents = self
-            .participants
-            .iter()
-            .filter(|p| p.team_id != me.team_id)
-            .take(5)
-            .map(|p| {
-                let name = p.riot_id.as_deref().filter(|s| !s.trim().is_empty());
-                let visible = p
-                    .puuid
-                    .as_deref()
-                    .filter(|id| name.is_some() && !id.is_empty());
-                Opponent {
-                    name: name.unwrap_or("Hidden player").into(),
-                    champion: champion(p.champion_id),
-                    rank: visible.map(&rank).unwrap_or_else(|| "Unknown".into()),
-                }
-            })
-            .collect();
-        Ok(Live {
-            champion: champion(me.champion_id),
-            queue: queue(self.game_queue_config_id),
-            opponents,
-        })
-    }
-}
-
 pub fn live(key: &str, account: &Account) -> Result<Option<Live>, String> {
     if account.puuid.is_empty() {
         return Err("Sync this account to enable live tracking.".into());
@@ -503,12 +463,13 @@ pub fn live(key: &str, account: &Account) -> Result<Option<Live>, String> {
             encode(&account.puuid)
         ),
     )?;
-    game.map(|g| {
-        g.summary(&account.puuid, &champions(api.client), |id| {
-            opponent_rank(&api, id)
+    game.filter(|g| !g.is_tft())
+        .map(|g| {
+            g.summary(&account.puuid, &champions(api.client), |id| {
+                opponent_rank(&api, id)
+            })
         })
-    })
-    .transpose()
+        .transpose()
 }
 
 #[cfg(test)]
@@ -615,9 +576,9 @@ mod tests {
             })
             .unwrap();
         assert_eq!(summary.champion, "Annie");
-        assert_eq!(summary.opponents.len(), 2);
-        assert_eq!(summary.opponents[0].rank, "Gold IV");
-        assert_eq!(summary.opponents[1].name, "Hidden player");
+        assert_eq!(summary.teams.len(), 2);
+        assert_eq!(summary.teams[1].players[0].rank, "Gold IV");
+        assert_eq!(summary.teams[1].players[1].name, "Hidden player");
         assert!(game.summary("absent", &names, |_| unreachable!()).is_err());
     }
 }

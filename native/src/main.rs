@@ -7,6 +7,7 @@ mod lang;
 mod launcher;
 mod model;
 mod riot;
+mod scout;
 mod session;
 mod shortcut;
 mod store;
@@ -97,6 +98,7 @@ enum Msg {
     Import,
     Sync(String),
     Refresh,
+    Demo(Option<usize>),
     Dismiss,
     Keypress(Id, iced::keyboard::Key),
     Noop,
@@ -169,6 +171,7 @@ struct Desk {
     polling: HashSet<String>,
     epoch: u64,
     next_poll: Instant,
+    demo: Option<usize>,
     running: bool,
     next_watch: Instant,
     suppress_until: Instant,
@@ -248,6 +251,7 @@ fn create_desk(store: Store, legacy: PathBuf, data: Data, events: Receiver<tray:
         polling: HashSet::new(),
         epoch: 0,
         next_poll: now,
+        demo: None,
         running: launcher::is_running(),
         next_watch: now,
         suppress_until: now,
@@ -353,7 +357,7 @@ impl Desk {
         let (slot, size, min) = match win {
             Win::Main => (&mut self.main, (1120., 740.), (930., 550.)),
             Win::Picker => (&mut self.picker, (530., 570.), (466., 380.)),
-            Win::Companion => (&mut self.companion, (446., 540.), (388., 340.)),
+            Win::Companion => (&mut self.companion, (560., 690.), (430., 360.)),
         };
         if let Some(id) = *slot {
             return Task::batch([window::minimize(id, false), window::gain_focus(id)]);
@@ -566,6 +570,9 @@ impl Desk {
                     let was_live = matches!(self.live.get(&id), Some(Ok(Some(_))));
                     let now_live = matches!(&r, Ok(Some(_)));
                     self.live.insert(id.clone(), r);
+                    if now_live {
+                        self.demo = None;
+                    }
                     if !was_live && now_live && self.data.companion && self.companion.is_none() {
                         tasks.push(self.open(Win::Companion));
                     }
@@ -623,6 +630,7 @@ impl Desk {
                 }
                 if self.companion == Some(id) {
                     self.companion = None;
+                    self.demo = None;
                 }
             }
             Msg::Keypress(id, key) => {
@@ -972,6 +980,7 @@ impl Desk {
                     }
                 }
             }
+            Msg::Demo(mode) => self.demo = mode,
             Msg::Refresh => self.refresh(),
         }
         Task::none()

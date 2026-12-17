@@ -1,4 +1,4 @@
-# League Desk 0.6.1 for Windows
+# League Desk 0.6.2 for Windows
 
 [Guide en français](README.fr.md)
 
@@ -75,7 +75,19 @@ The [Riot Developer Portal](https://developer.riotgames.com/docs/portal) explain
 | Network error or rate limit | Keeps the last successful data. A failed background key check is scheduled again after five minutes. HTTP 429 imposes a shared cooldown using Retry-After. |
 | Successful saved-key validation or replacement | Resumes polling and retries synchronizations queued during the current run. Closing the process discards the queue. |
 
-The companion shows up to five opponents and respects hidden player names. Opponent ranks are cached in memory for six hours. The match screen displays 20 games. Sync reuses cached details and retains up to 100. A transition from a detected live game to idle triggers a sync.
+The match screen displays 20 games. Sync reuses cached details and retains up to 100. A transition from a detected live game to idle triggers a sync.
+
+## Live scout in 0.6.2
+
+Open **Companion → Demo** for offline 5v5, ARAM, Arena and Swarm examples. No account, key or game installation is needed. Demo games are never saved.
+
+![Sample two-team roster](images/scout-en.png)
+
+For live data, add a valid key, enable tracking under **View → Edit**, save and sync. Enable automatic opening in **Settings** or open the companion manually. Refresh checks all tracked profiles. Active games sort first.
+
+The roster accepts all League modes returned by Spectator v5 except TFT. It groups every participant by reported team or subteam and shows the champion, recognized spells, visible name and Solo Queue rank when available. Rank lookups skip bots and hidden players. Results stay in memory for six hours. Rate limits can delay lookups. Unknown queues keep their code. Without team identifiers the list stays ungrouped. Riot may omit custom games, temporary queues, PvE games or individual fields. No game files are inspected.
+
+[Arena example](images/scout-arena.png) · [Queue reference](https://static.developer.riotgames.com/docs/lol/queues.json)
 
 ## Migration and privacy
 

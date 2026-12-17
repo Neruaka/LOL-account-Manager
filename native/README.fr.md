@@ -1,4 +1,4 @@
-# League Desk 0.6.1 pour Windows
+# League Desk 0.6.2 pour Windows
 
 [Guide technique en anglais](README.md)
 
@@ -28,6 +28,21 @@ Les profils, rangs et résultats illustrés sont fictifs.
 **Correctif 0.6.1** — La limite de téléchargement de l’archive des rangs passe de 32 à 96 Mio. Seules les images de rang sont retenues et les dix emblèmes réduits sont mis en cache dès le premier chargement. Les limites de taille des fichiers individuels restent en place. Les essais visuels utilisent des profils fictifs et le moteur de rendu de l’application. La connexion à Riot reste à confirmer sur un PC équipé du client.
 
 ![Historique de parties fictives](images/details-art.png)
+
+## En direct · 0.6.2
+
+Ouvre **En direct → Démo**. Passe de 5v5 à ARAM, Arène ou Swarm sans compte, sans clé et sans client installé. Les données de démonstration restent en mémoire et ne sont jamais ajoutées aux comptes.
+
+![Exemple de suivi des deux équipes en 5v5](images/scout-fr.png)
+
+Pour une vraie partie, renseigne une clé valide, active **Suivre les parties en direct** dans **Détails → Modifier**, enregistre puis synchronise le compte. Active l’ouverture au début d’une partie dans les paramètres si tu le souhaites. La fenêtre reste au premier plan. **Actualiser** relance la détection.
+
+- La partie en cours passe en haut. Chaque ligne affiche le champion, les sorts reconnus, le nom visible et le rang solo si disponible, même dans une autre file.
+- Tous les modes LoL renvoyés par Spectator v5 sont acceptés, sauf TFT. Aucun plafond de cinq joueurs. Les groupes suivent les identifiants d’équipe ou de sous-équipe transmis. Si Riot ne les fournit pas, les participants restent groupés sans inventer de duos. Une file inconnue affiche son code.
+- Les joueurs masqués et les bots ne font pas l’objet de recherches de rang. Les rangs publics sont conservés en mémoire six heures. Un tiret indique une valeur indisponible ou sans objet. Une limite de requêtes peut différer le chargement.
+- La disponibilité des parties personnalisées, temporaires et coopératives dépend de Riot. Le suivi ne lit aucun fichier du jeu et n’identifie aucun joueur masqué.
+
+[Exemple Arène à huit équipes](images/scout-arena.png) · [Files de Riot](https://static.developer.riotgames.com/docs/lol/queues.json)
 
 ## Raccourci et changement de compte en 0.5
 
