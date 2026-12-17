@@ -1,14 +1,20 @@
-# League Desk 0.6.2 pour Windows
+# League Desk 0.7.0 pour Windows
 
 [Guide technique en anglais](README.md)
 
 ## Aperçu
 
-[Versions Windows](https://github.com/Neruaka/LOL-account-Manager/releases) · [Sélecteur](images/picker-art.png) · [Personnalisation](images/edit.png) · [Paramètres](images/settings.png)
+[Télécharger pour Windows x64](https://github.com/Neruaka/LOL-account-Manager/releases/download/v0.7.0/LeagueDesk-0.7.0-Windows-x64.zip) · [Notes de version](https://github.com/Neruaka/LOL-account-Manager/releases/tag/v0.7.0) · [Sélecteur](images/picker-art.png) · [Personnalisation](images/edit.png) · [Paramètres](images/settings.png)
 
 ![Tableau de bord avec quatre profils fictifs](images/art.png)
 
 Les profils, rangs et résultats illustrés sont fictifs.
+
+## Mise à jour
+
+1. Si tu utilises déjà League Desk, choisis **Quitter** dans la zone de notification. Copie `%LOCALAPPDATA%\LeagueDesk\vault.sqlite` dans un dossier privé avant la mise à jour.
+2. Extrais les deux exécutables dans un nouveau dossier et lance **league-desk.exe** avec le même compte Windows. Le coffre de la 0.6 ou de la préversion 0.7 est repris automatiquement. L’import concerne uniquement l’ancienne application Tauri.
+3. Vérifie tes profils et ouvre **Statistiques**. Les historiques existants alimentent les compteurs. Une ancienne version peut effacer les nouveaux cumuls si elle réenregistre le coffre.
 
 ## Choisir un compte
 
@@ -17,7 +23,33 @@ Les profils, rangs et résultats illustrés sont fictifs.
 3. Lance **Play League.exe** et choisis un profil à la souris ou avec les touches **1 à 9**. Le raccourci de l’application permet de choisir avant le lancement. Si tu ouvres League directement, la détection peut intervenir après la connexion.
 4. Si le client est introuvable, ouvre **Paramètres** et renseigne le chemin complet vers `RiotClientServices.exe`. Le bouton **Quitter** ferme complètement le gestionnaire. La croix laisse l’application active dans la zone de notification.
 
-## Cartes et personnalisation en 0.6
+## Statistiques et champions
+
+Ouvre **Comptes → Détails → Synchroniser** pour actualiser un profil avec ta clé Riot. Dans **Statistiques**, le bouton **Par champion** ouvre la recherche. Les données déjà enregistrées sont consultables hors ligne.
+
+### Statistiques
+
+![Classement sur quatre comptes fictifs](images/stats.png)
+
+- **Comptes** inclut tous les profils du coffre. Le tableau classe les comptes par rang Solo/Duo officiel puis par PL. Les comptes non classés et non synchronisés figurent à la fin.
+- **Rang moyen** donne un poids identique à chaque profil classé. Les divisions officielles sont prises dans l’ordre de Fer IV à Diamant I, puis Maître, Grand Maître et Challenger. La moyenne est arrondie à la division la plus proche, vers le haut en cas d’égalité. Les PL servent à départager les comptes au classement. Aucune estimation du MMR caché.
+- **Victoires** divise les victoires cumulées par les parties enregistrées, tous modes LoL confondus. Par exemple, 1 victoire sur 1 et 4 sur 9 donnent 5 sur 10, soit 50 %. Un tiret indique qu’aucun résultat n’est disponible. Une partie identifiée n’est comptée qu’une fois par compte.
+
+[Exemple sur 18 comptes fictifs](images/stats18.png) · 14 sont classés et donnent un rang moyen Émeraude III. Les 144 victoires sur 216 parties donnent un taux global de 66,7 %.
+
+### Champions
+
+![Liste des champions déjà joués](images/champions.png)
+
+Dans cet exemple, une recherche sur **Evelynn** retrouve les profils **Principal** et **Jungle**. Clique sur **Détails** pour consulter un historique ou sur **Jouer** pour choisir le profil. Le taux de victoire des cartes concerne tous les champions du compte.
+
+![Recherche d’Evelynn avec les cartes des comptes correspondants](images/evelynn.png)
+
+Sélectionne un champion ou saisis son nom. La recherche ignore les majuscules, espaces et apostrophes. Un nom exact est prioritaire. Les noms utilisés par l’historique et le suivi en direct sont regroupés pour Wukong, Nunu & Willump et Renata Glasc.
+
+Le gestionnaire reprend l’historique local et les parties importées. Chaque synchronisation demande les 20 derniers identifiants de partie. Le suivi en direct retient aussi le champion du compte suivi dès qu’il est identifié. Le résultat entre dans le taux après synchronisation de la partie terminée. Les champions et résultats restent dans le coffre chiffré même après la sortie des 100 dernières fiches détaillées. La recherche ne couvre pas les parties que l’application n’a jamais observées. Changer d’identité ou de région réinitialise ces données du profil.
+
+## Cartes et personnalisation
 
 - Dans **Détails → Modifier**, choisis un nom de profil et l’une des six couleurs, ou laisse **Auto**. Clique sur **Enregistrer**. L’étoile place tes favoris en tête. Dans chaque groupe, le dernier profil lancé apparaît en premier.
 - La barre sous chaque rang résume les 20 dernières parties, de la plus récente à la plus ancienne. Le vert indique une victoire, le rose une défaite et le gris une partie manquante. Les transitions entre pages durent 240 ms.
@@ -25,11 +57,11 @@ Les profils, rangs et résultats illustrés sont fictifs.
 - Au démarrage et après la synchronisation, les [images publiques de Riot](https://developer.riotgames.com/docs/lol#data-dragon) peuvent être téléchargées en arrière-plan, sans clé API ni identifiants de connexion. Les emblèmes proviennent de [l’archive officielle de League](https://static.developer.riotgames.com/docs/lol/ranked-emblems-latest.zip). Les images sont conservées hors du coffre, dans `%LOCALAPPDATA%\LeagueDesk\art`. Après 30 jours, le gestionnaire tente de les renouveler au prochain chargement. Supprimer un profil conserve ces images partagées. Tu peux vider ce dossier après avoir quitté l’application.
 - Sans réseau, le gestionnaire affiche les images disponibles, les initiales ou un symbole générique. Redémarre pour relancer un téléchargement qui a échoué.
 
-**Correctif 0.6.1** — La limite de téléchargement de l’archive des rangs passe de 32 à 96 Mio. Seules les images de rang sont retenues et les dix emblèmes réduits sont mis en cache dès le premier chargement. Les limites de taille des fichiers individuels restent en place. Les essais visuels utilisent des profils fictifs et le moteur de rendu de l’application. La connexion à Riot reste à confirmer sur un PC équipé du client.
+La limite de téléchargement de l’archive des rangs est de 96 Mio. Seules les images de rang sont retenues et les dix emblèmes réduits sont mis en cache dès le premier chargement. Les limites de taille des fichiers individuels restent en place. Les essais visuels utilisent des profils fictifs et le moteur de rendu de l’application. La connexion à Riot reste à confirmer sur un PC équipé du client.
 
 ![Historique de parties fictives](images/details-art.png)
 
-## En direct · 0.6.2
+## En direct
 
 Ouvre **En direct → Démo**. Passe de 5v5 à ARAM, Arène ou Swarm sans compte, sans clé et sans client installé. Les données de démonstration restent en mémoire et ne sont jamais ajoutées aux comptes.
 
@@ -44,7 +76,7 @@ Pour une vraie partie, renseigne une clé valide, active **Suivre les parties en
 
 [Exemple Arène à huit équipes](images/scout-arena.png) · [Files de Riot](https://static.developer.riotgames.com/docs/lol/queues.json)
 
-## Raccourci et changement de compte en 0.5
+## Raccourci et changement de compte
 
 Place le dossier à son emplacement définitif puis utilise **Paramètres → Créer un raccourci Bureau**. Le raccourci **League Desk - Play.lnk** ouvre le sélecteur avec `--play`. Un fichier existant est préservé. Si tu déplaces le dossier, supprime l’ancien raccourci puis recrée-le.
 
@@ -101,4 +133,4 @@ cargo test --locked --release
 cargo build --locked --release
 ```
 
-Les exécutables sont dans `target\release`. Seul `play-league.exe` peut être renommé en `Play League.exe`. Le [guide technique](README.md) détaille les tests Windows et le stockage. Cette préversion est non signée et indépendante de Riot Games.
+Les exécutables sont dans `target\release`. Seul `play-league.exe` peut être renommé en `Play League.exe`. Le [guide technique](README.md) détaille les tests Windows et le stockage. Cette version portable est non signée et indépendante de Riot Games.

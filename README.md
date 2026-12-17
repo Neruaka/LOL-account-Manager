@@ -1,16 +1,34 @@
 # League Desk · LoL Account Manager
 
-A Windows desktop manager for your own League of Legends profiles. This repository contains the native Rust preview **0.6.2** alongside the original Tauri application. Both use local storage and have separate databases.
+A Windows desktop manager for your own League of Legends profiles. This repository contains the native Rust application **0.7.0** alongside the original Tauri application. Both use local storage and have separate databases.
 
 [Guide en français](native/README.fr.md) · [Native application guide](native/README.md) · [Original app and migration](docs/legacy.md)
 
-## Windows x64
+## League Desk 0.7.0 for Windows x64
 
-[Download a GitHub Release](https://github.com/Neruaka/LOL-account-Manager/releases) and extract the ZIP before launching **league-desk.exe**. The portable builds are unsigned. The screenshots use fictional profiles and match results.
+[Download the portable ZIP](https://github.com/Neruaka/LOL-account-Manager/releases/download/v0.7.0/LeagueDesk-0.7.0-Windows-x64.zip) · [Release notes and SHA-256](https://github.com/Neruaka/LOL-account-Manager/releases/tag/v0.7.0) · [French guide](native/README.fr.md)
 
-![League Desk dashboard with four profiles and official rank artwork](native/images/art.png)
+Extract the archive, keep both executables together and open **league-desk.exe**. Use **Play League.exe** to choose an account before starting Riot Client. The portable builds are unsigned. The screenshots use fictional profiles and results.
 
-[Picker](native/images/picker-art.png) · [Match history](native/images/details-art.png) · [Card colors](native/images/edit.png) · [Settings](native/images/settings.png)
+**Upgrading from 0.6.x or the 0.7 preview?** Quit League Desk from the tray and back up your [existing vault](native/README.md#upgrading). The new version reads it directly. Import is only for the original Tauri application.
+
+![Accounts dashboard with recent games and ranked profiles](native/images/art-en.png)
+
+[Picker](native/images/picker-en.png) · [Match history](native/images/details-en.png) · [Card colors](native/images/edit-en.png) · [Settings](native/images/settings-en.png)
+
+## Statistics across accounts
+
+**Statistics** sorts accounts by Solo/Duo division and LP. The average includes only ranked accounts. The win rate counts each recorded game once per account across all modes. In the example, 14 of 18 profiles are ranked, and 144 wins in 216 recorded games give a 66.7% win rate.
+
+![Statistics for 18 fictional profiles with Emerald III as the average division](native/images/stats18-en.png)
+
+## Find an account by champion
+
+Select a champion from the [list](native/images/champions-en.png) or type a name. Searching for **Evelynn** here finds two profiles. Open **View** for their history or **Play** to select one. The cards summarize the account across champions.
+
+![Evelynn search with two matching accounts](native/images/eve-en.png)
+
+[How statistics work and which matches count](native/README.md#statistics-and-champions) · [Exemple en français](native/images/stats18.png)
 
 ## Build from source
 
@@ -25,19 +43,15 @@ cargo build --locked --release
 
 The app opens in French. Select **EN** at the bottom of the sidebar for the English labels below. Use **Add account** for a new profile. If migrating an existing installation, use **Import previous accounts** on the empty dashboard first. Start `play-league.exe` to choose a profile before opening Riot Client. Keep both binaries together. The installers in [release](release/) belong to the legacy app.
 
-## Live scout in 0.6.2
+## Live scout
 
 Open **En direct → Démo** or **Companion → Demo** to explore four offline examples without League, a profile or an API key. Live games appear first. The companion groups all participants reported by League Spectator v5. It supports multiple teams, unknown queues, bots and incomplete rosters. Availability depends on Riot. Teamfight Tactics is excluded.
 
 ![Live roster demo with champions, spells and solo ranks](native/images/scout-en.png)
 
-## Version 0.6
+## Dashboard and shortcuts
 
 The dashboard uses two-column cards, customizable colors, a recent-results strip and animated page transitions. Switch languages with **FR** or **EN**. The choice persists for the dashboard, picker, live companion and tray. Riot profile icons and League rank emblems load in the background when available. Initials and text remain available offline. See [visuals and caching](native/README.md#dashboard-and-artwork) for sources and storage.
-
-Version 0.6.1 fixes the official rank archive download and caches all ten emblems. All 43 local tests passed. The native renderer was checked at 100% and 125% with fictional profiles, including cached and online artwork. Live authentication remains unverified.
-
-## Version 0.5
 
 Create a personal desktop shortcut from **Settings**. When League is open and a profile switch or autofill is requested, the picker holds the selection for 90 seconds while you sign out and close League. Click **Continue** to resume. The form timeout is adjustable from 10 to 60 seconds.
 
@@ -49,7 +63,7 @@ Create a personal desktop shortcut from **Settings**. When League is open and a 
 | Quick launch | Dismisses the picker after handing off to Riot Client for one explicitly selected remembered profile. Riot can reuse its own session. Verify the Riot ID before clicking Play. |
 | Account changes | After manual sign-out, optional [Windows autofill](native/README.md#experimental-windows-form-filling) can fill a recognized Riot login form. A second opt-in allows one sign-in request. Both options are off by default. MFA and CAPTCHA stay manual. |
 | API key recovery | Checks at startup and hourly, pauses on denied access, optionally opens the developer portal and validates replacements before saving. Riot issues the new key on its website. **Paste & activate** restarts pending sync after validation. |
-| Statistics | Solo Queue rank, recent match history, live companion and post-game refresh. |
+| Statistics | Account leaderboard, average division, recorded win rate, champion search, live companion and post-game refresh. |
 | Storage | Windows user-scoped DPAPI encryption for the native SQLite vault. |
 
 League Desk cannot verify or swap the active Riot session. [Riot Client controls PC sign-in and launch](https://support.riotgames.com/en-us/riot/client/riot-client-faq). The form filler is experimental and has not been verified against a live client. [Riot's terms](https://www.riotgames.com/en/terms-of-service) restrict unauthorized automation. No approval from Riot is claimed. Development keys deactivate every 24 hours. [Riot documents personal keys](https://developer.riotgames.com/docs/portal) for private projects. Keep all keys private.
@@ -57,6 +71,7 @@ League Desk cannot verify or swap the active Riot session. [Riot Client controls
 ## Repository map
 
 - [native/](native/) holds the Rust application, Cargo lockfile, Windows resource build and tests.
+- [native/src/stats.rs](native/src/stats.rs) tracks results and champions. [native/src/scout.rs](native/src/scout.rs) groups live rosters.
 - [native/src/session.rs](native/src/session.rs) defines profile handoff. [native/src/keys.rs](native/src/keys.rs) manages key validation and recovery.
 - [native/src/autofill.rs](native/src/autofill.rs) handles the optional form action. [native/src/trusted_client.rs](native/src/trusted_client.rs) checks the target application.
 - [src/](src/) and [src-tauri/](src-tauri/) contain the original React and Tauri implementation. Follow the [legacy guide](docs/legacy.md) for setup, commands and troubleshooting.

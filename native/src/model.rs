@@ -38,6 +38,7 @@ pub struct Account {
     pub lp: i32,
     pub last_sync: String,
     pub matches: Vec<Match>,
+    pub record: crate::stats::Record,
 }
 
 #[derive(Clone, Default, Serialize, Deserialize)]

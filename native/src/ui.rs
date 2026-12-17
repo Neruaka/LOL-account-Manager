@@ -369,6 +369,8 @@ impl Desk {
         let content = if main {
             match self.page {
                 Page::Home => self.home(),
+                Page::Stats => self.overview(),
+                Page::Champions => self.champion_view(),
                 Page::Settings => self.settings(),
                 Page::Details => self.details(),
                 Page::Edit => self.editor(),
@@ -429,7 +431,7 @@ impl Desk {
                 .spacing(13),
             )
             .width(Fill)
-            .padding([13, 14])
+            .padding([9, 14])
             .style(style(if selected { 5 } else { 3 }))
             .on_press(msg)
         };
@@ -445,7 +447,7 @@ impl Desk {
         let menu = column![
             brand(),
             label(
-                concat!("LEAGUE OF LEGENDS     /     ", env!("CARGO_PKG_VERSION")),
+                concat!("VERSION   /   ", env!("CARGO_PKG_VERSION")),
                 10,
                 SOFT,
                 true
@@ -467,8 +469,20 @@ impl Desk {
             nav(
                 "\u{E716}",
                 self.l("Comptes", "Accounts"),
-                self.page != Page::Settings,
+                !matches!(self.page, Page::Stats | Page::Champions | Page::Settings),
                 Msg::Navigate(Page::Home)
+            ),
+            nav(
+                "\u{E9D2}",
+                self.l("Statistiques", "Statistics"),
+                self.page == Page::Stats,
+                Msg::Navigate(Page::Stats)
+            ),
+            nav(
+                "\u{E721}",
+                "Champions",
+                self.page == Page::Champions,
+                Msg::Navigate(Page::Champions)
             ),
             nav(
                 "\u{E9D9}",
@@ -515,12 +529,12 @@ impl Desk {
                 false
             )
         ]
-        .spacing(10)
+        .spacing(7)
         .height(Fill);
         container(menu)
             .width(212)
             .height(Fill)
-            .padding([24, 16])
+            .padding([18, 16])
             .style(|_| surface(TOP, TOP, 0.))
             .into()
     }
@@ -627,6 +641,202 @@ impl Desk {
             .width(FillPortion(1))
             .style(move |_| gradient(bg, PANEL, bg))
             .into()
+    }
+    fn overview(&self) -> El<'_> {
+        let profiles = &self.data.accounts;
+        let totals = stats::summary(profiles);
+        let metric = |caption: &str, value: String, detail: String, fg, bg| {
+            container(
+                column![
+                    label(caption, 12, fg, true),
+                    h(value, 24),
+                    label(detail, 13, SOFT, false)
+                ]
+                .spacing(7),
+            )
+            .style(move |_| gradient(bg, PANEL, bg))
+            .padding(16)
+            .width(FillPortion(1))
+        };
+        let mut page=column![
+            row![h(self.l("Statistiques","Statistics"),28),horizontal_space(),
+                action(self.l("Par champion","By champion"),Msg::Navigate(Page::Champions),0)].align_y(Center),
+            row![
+                metric(self.l("COMPTES","ACCOUNTS"),profiles.len().to_string(),format!("{} {}",totals.ranked,self.l("classés en solo","ranked in solo")),BLUE,0x1B3655),
+                metric(self.l("RANG MOYEN","AVERAGE RANK"),totals.average.map(|r|self.tr(r)).unwrap_or_else(||"—".into()),self.l("Divisions Solo/Duo","Solo/Duo divisions").into(),GOLD,0x403328),
+                metric(self.l("VICTOIRES","WIN RATE"),stats::rate(totals.wins,totals.games,self.data.english),format!("{} / {} {}",totals.wins,totals.games,self.l("parties","games")),MINT,SEA)
+            ].spacing(12),
+            sub(self.l("Le rang moyen donne le même poids à chaque compte classé. Le taux de victoire inclut toutes les parties enregistrées, tous modes confondus.","Average rank weights ranked accounts equally. Win rate includes all recorded matches across modes.")),
+            row![h(self.l("Classement des comptes","Account leaderboard"),21),horizontal_space(),label(self.l("RANG SOLO  /  PL","SOLO RANK  /  LP"),11,SOFT,true)].align_y(Center)
+        ].spacing(14);
+        if profiles.is_empty() {
+            return page
+                .push(action(
+                    self.l("Ajouter un compte", "Add account"),
+                    Msg::New,
+                    1,
+                ))
+                .into();
+        }
+        for (i, a) in stats::leaderboard(profiles).into_iter().enumerate() {
+            let (wins, total) = a.record.totals();
+            let (fg, bg) = accent(a);
+            let line = row![
+                container(label(
+                    format!("{:02}", i + 1),
+                    14,
+                    if i == 0 { GOLD } else { SOFT },
+                    true
+                ))
+                .width(26),
+                self.avatar(a),
+                column![h(title(a), 16), label(riot_id(a), 12, SOFT, false)]
+                    .spacing(4)
+                    .width(FillPortion(4)),
+                self.badge(a),
+                container(label(
+                    self.tr(&rank(a))
+                        .replace("   ·   ", " · ")
+                        .replace(" PL", "\u{a0}PL")
+                        .replace(" LP", "\u{a0}LP"),
+                    14,
+                    fg,
+                    true
+                ))
+                .width(FillPortion(3)),
+                column![
+                    label(
+                        stats::rate(wins, total, self.data.english),
+                        15,
+                        if total > 0 { MINT } else { SOFT },
+                        true
+                    ),
+                    label(format!("{wins} / {total}"), 12, SOFT, false)
+                ]
+                .spacing(3)
+                .width(78),
+                action(self.l("Détails", "View"), Msg::Details(a.id.clone()), 0)
+            ]
+            .spacing(10)
+            .align_y(Center);
+            page = page.push(
+                container(line)
+                    .padding([10, 14])
+                    .width(Fill)
+                    .style(move |_| gradient(bg, PANEL, BORDER)),
+            );
+        }
+        page.into()
+    }
+    fn champion_view(&self) -> El<'_> {
+        let q = self.champion_query.trim();
+        let names = stats::champions(&self.data.accounts);
+        let mut list=column![
+            row![h("Champions",28),chip(names.len().to_string(),MINT,SEA),horizontal_space(),
+                action(self.l("Statistiques","Statistics"),Msg::Navigate(Page::Stats),0)].spacing(12).align_y(Center),
+            sub(self.l("Retrouvez les comptes sur lesquels vous avez joué un champion. Les cartes résument toutes les parties du compte.","Find accounts where you played a champion. Each card summarizes all games on that account.")),
+            row![
+                text_input(self.l("Rechercher un champion, par exemple Evelynn","Search for a champion, e.g. Evelynn"),&self.champion_query)
+                    .padding(12).size(16).on_input(|s|Msg::Input(Field::Champion,s)),
+                action(self.l("Effacer","Clear"),Msg::Input(Field::Champion,String::new()),0)
+            ].spacing(10).align_y(Center)
+        ].spacing(16);
+        if names.is_empty() {
+            return list
+                .push(tile(
+                    column![
+                        h(
+                            self.l("Aucun champion enregistré", "No champions recorded"),
+                            19
+                        ),
+                        sub(self.l(
+                            "Synchronisez un compte depuis sa fiche ou activez le suivi en direct.",
+                            "Sync a profile from its details or enable live tracking."
+                        )),
+                        action(self.l("Comptes", "Accounts"), Msg::Navigate(Page::Home), 1)
+                    ]
+                    .spacing(12),
+                ))
+                .into();
+        }
+        let query = stats::key(q);
+        let choices: Vec<_> = names
+            .iter()
+            .copied()
+            .filter(|n| q.is_empty() || (!query.is_empty() && stats::key(n).contains(&query)))
+            .collect();
+        if q.is_empty() {
+            for group in choices.chunks(4) {
+                let mut row = row![].spacing(10);
+                for name in group {
+                    row = row.push(
+                        container(action(
+                            *name,
+                            Msg::Input(Field::Champion, name.to_string()),
+                            0,
+                        ))
+                        .width(FillPortion(1)),
+                    );
+                }
+                for _ in group.len()..4 {
+                    row = row.push(horizontal_space().width(FillPortion(1)));
+                }
+                list = list.push(row);
+            }
+            return list.into();
+        }
+        let exact = choices.iter().any(|name| stats::key(name) == query);
+        let accounts: Vec<_> = self
+            .sorted()
+            .into_iter()
+            .filter(|a| {
+                if exact {
+                    a.record.exact(q)
+                } else {
+                    a.record.played(q)
+                }
+            })
+            .collect();
+        if accounts.is_empty() {
+            return list
+                .push(sub(self.l(
+                    "Aucun compte trouvé pour ce champion.",
+                    "No account found for this champion.",
+                )))
+                .into();
+        }
+        if !exact {
+            let mut suggestions = row![].spacing(8);
+            for name in choices.into_iter().take(4) {
+                suggestions =
+                    suggestions.push(action(name, Msg::Input(Field::Champion, name.into()), 5));
+            }
+            list = list.push(suggestions);
+        }
+        list = list.push(label(
+            format!(
+                "{}   /   {}",
+                self.l("COMPTES TROUVÉS", "MATCHING ACCOUNTS"),
+                accounts.len()
+            ),
+            12,
+            MINT,
+            true,
+        ));
+        list.push(self.card_grid(&accounts)).into()
+    }
+    fn card_grid(&self, accounts: &[&Account]) -> El<'static> {
+        let mut list = column![].spacing(16);
+        for pair in accounts.chunks(2) {
+            let mut cards = row![self.card(pair[0])].spacing(16);
+            if pair.len() == 2 {
+                cards = cards.push(self.card(pair[1]));
+            } else {
+                cards = cards.push(horizontal_space().width(FillPortion(1)));
+            }
+            list = list.push(cards);
+        }
+        list.into()
     }
     fn home(&self) -> El<'_> {
         let count = self.data.accounts.len();
@@ -741,14 +951,8 @@ impl Desk {
                         .contains(&query)
                 })
                 .collect();
-            for pair in accounts.chunks(2) {
-                let mut cards = row![self.card(pair[0])].spacing(16);
-                if pair.len() == 2 {
-                    cards = cards.push(self.card(pair[1]));
-                } else {
-                    cards = cards.push(horizontal_space().width(FillPortion(1)));
-                }
-                list = list.push(cards);
+            if !accounts.is_empty() {
+                list = list.push(self.card_grid(&accounts));
             }
             if accounts.is_empty() {
                 list = list.push(sub(self.l(
