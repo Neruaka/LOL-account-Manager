@@ -1,5 +1,6 @@
 //! Blocking Riot requests. Call only from the background worker.
-use crate::model::{Account, Live, Match};
+use crate::model::{Account, Live, LivePlayer, Match};
+use crate::scout::Standing;
 use crate::stats::{self, Cursor, Mastery, Record};
 use chrono::{DateTime, Utc};
 use reqwest::{blocking::Client, header::HeaderValue, redirect::Policy, StatusCode};
@@ -210,7 +211,7 @@ impl Api {
         }
     }
 
-    fn rank(&self, puuid: &str) -> Result<(String, i32), String> {
+    fn rank(&self, puuid: &str) -> Result<(Standing, i32), String> {
         let entries = self
             .get::<Vec<LeagueEntry>>(
                 &self.routes.platform,
@@ -240,14 +241,22 @@ struct LeagueEntry {
     tier: String,
     rank: String,
     league_points: i32,
+    wins: Option<u32>,
+    losses: Option<u32>,
 }
 
-fn solo_rank(entries: Vec<LeagueEntry>) -> (String, i32) {
+fn solo_rank(entries: Vec<LeagueEntry>) -> (Standing, i32) {
     let Some(solo) = entries
         .into_iter()
         .find(|e| e.queue_type == "RANKED_SOLO_5x5")
     else {
-        return ("Unranked".into(), 0);
+        return (
+            Standing {
+                rank: "Unranked".into(),
+                solo: None,
+            },
+            0,
+        );
     };
     let mut label = solo.tier.to_ascii_lowercase();
     if let Some(first) = label.get_mut(..1) {
@@ -257,7 +266,13 @@ fn solo_rank(entries: Vec<LeagueEntry>) -> (String, i32) {
         label.push(' ');
         label.push_str(&solo.rank);
     }
-    (label, solo.league_points)
+    (
+        Standing {
+            rank: label,
+            solo: solo.wins.zip(solo.losses),
+        },
+        solo.league_points,
+    )
 }
 
 pub(crate) fn queue(id: i32) -> String {
@@ -301,6 +316,7 @@ struct MatchResponse {
 #[serde(rename_all = "camelCase")]
 struct MatchInfo {
     queue_id: i32,
+    game_type: Option<String>,
     game_duration: i64,
     game_version: Option<String>,
     game_start_timestamp: Option<i64>,
@@ -320,6 +336,19 @@ struct Performance {
 }
 
 impl MatchInfo {
+    fn public_result(self, id: String, puuid: &str) -> Option<Match> {
+        // Never show custom games or a match with no known public queue.
+        if self.queue_id <= 0
+            || !self
+                .game_type
+                .as_deref()
+                .is_some_and(|t| t.eq_ignore_ascii_case("MATCHED_GAME"))
+        {
+            return None;
+        }
+        self.for_player(id, puuid)
+    }
+
     fn patch(&self) -> Option<(i32, i32)> {
         let mut parts = self.game_version.as_deref()?.split('.');
         Some((parts.next()?.parse().ok()?, parts.next()?.parse().ok()?))
@@ -459,7 +488,7 @@ pub fn sync(key: &str, account: &Account) -> Result<Account, String> {
         )?
         .filter(|s| s.puuid == who.puuid)
         .ok_or("No League profile was found on the selected server.")?;
-    let (rank, lp) = api.rank(&who.puuid)?;
+    let (standing, lp) = api.rank(&who.puuid)?;
     let ids = api
         .get::<Vec<String>>(
             regional,
@@ -484,7 +513,7 @@ pub fn sync(key: &str, account: &Account) -> Result<Account, String> {
         collect_masteries(&mut record, entries, &champions(api.client));
     }
     Ok(Account {
-        rank,
+        rank: standing.rank,
         lp,
         matches,
         record,
@@ -643,8 +672,8 @@ fn champions(client: &Client) -> Champions {
     names
 }
 
-fn opponent_rank(api: &Api, puuid: &str) -> String {
-    type Ranks = HashMap<(String, String), (Instant, String)>;
+fn opponent_rank(api: &Api, puuid: &str) -> Standing {
+    type Ranks = HashMap<(String, String), (Instant, Standing)>;
     static CACHE: LazyLock<Mutex<Ranks>> = LazyLock::new(Default::default);
     let key = (api.routes.platform.clone(), puuid.to_string());
     if let Ok(mut cache) = CACHE.lock() {
@@ -654,12 +683,78 @@ fn opponent_rank(api: &Api, puuid: &str) -> String {
         }
     }
     let Ok((rank, _)) = api.rank(puuid) else {
-        return "Unknown".into();
+        return Standing {
+            rank: "Unknown".into(),
+            solo: None,
+        };
     };
     if let Ok(mut cache) = CACHE.lock() {
         cache.insert(key, (Instant::now(), rank.clone()));
     }
     rank
+}
+
+// Short-lived and deliberately separate from every account's personal record.
+type RecentCache = HashMap<(String, String), (Instant, Vec<Match>)>;
+static RECENT: LazyLock<Mutex<RecentCache>> = LazyLock::new(Default::default);
+
+fn visible_id(player: &LivePlayer) -> Option<&str> {
+    if player.bot || !crate::scout::public_name(&player.name) {
+        return None;
+    }
+    player
+        .public_puuid
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+}
+
+fn restore_recent(platform: &str, game: &mut Live) {
+    if let Ok(mut cache) = RECENT.lock() {
+        cache.retain(|_, (time, _)| time.elapsed() < Duration::from_secs(300));
+        for player in game.teams.iter_mut().flat_map(|t| t.players.iter_mut()) {
+            if let Some(id) = visible_id(player) {
+                player.recent = cache
+                    .get(&(platform.into(), id.into()))
+                    .map(|(_, matches)| matches.clone());
+            }
+        }
+    }
+}
+
+// Explicit request only. Avoid waiting through a long rate limit for a
+// transient roster and never reveal identifiers in the returned errors.
+pub fn recent(key: &str, region: &str, player: &LivePlayer) -> Result<Vec<Match>, String> {
+    let puuid = visible_id(player).ok_or("Match history unavailable.")?;
+    let api = Api::new(key, region)?;
+    let regional = api.routes.regional;
+    let ids = api
+        .get::<Vec<String>>(
+            regional,
+            &format!(
+                "lol/match/v5/matches/by-puuid/{}/ids?start=0&count=3",
+                encode(puuid)
+            ),
+        )?
+        .ok_or("Match history unavailable.")?;
+    let mut matches: Vec<Match> = Vec::new();
+    for id in ids.into_iter().take(3) {
+        if id.is_empty() || matches.iter().any(|m| m.id == id) {
+            continue;
+        }
+        if let Some(game) = api
+            .get::<MatchResponse>(regional, &format!("lol/match/v5/matches/{}", encode(&id)))?
+            .and_then(|r| r.info.public_result(id, puuid))
+        {
+            matches.push(game);
+        }
+    }
+    if let Ok(mut cache) = RECENT.lock() {
+        cache.insert(
+            (api.routes.platform, puuid.into()),
+            (Instant::now(), matches.clone()),
+        );
+    }
+    Ok(matches)
 }
 
 pub fn live(key: &str, account: &Account) -> Result<Option<Live>, String> {
@@ -677,9 +772,11 @@ pub fn live(key: &str, account: &Account) -> Result<Option<Live>, String> {
     )?;
     game.filter(|g| !g.is_tft())
         .map(|g| {
-            g.summary(&account.puuid, &champions(api.client), |id| {
+            let mut game = g.summary(&account.puuid, &champions(api.client), |id| {
                 opponent_rank(&api, id)
-            })
+            })?;
+            restore_recent(&api.routes.platform, &mut game);
+            Ok(game)
         })
         .transpose()
 }
@@ -870,11 +967,17 @@ mod tests {
     fn solo_queue_is_distinct_from_flex() {
         let entries = serde_json::from_value(json!([
             {"queueType":"RANKED_FLEX_SR","tier":"SILVER","rank":"III","leaguePoints":9},
-            {"queueType":"RANKED_SOLO_5x5","tier":"GOLD","rank":"IV","leaguePoints":23}
+            {"queueType":"RANKED_SOLO_5x5","tier":"GOLD","rank":"IV","leaguePoints":23,"wins":24,"losses":19}
         ]))
         .unwrap();
-        assert_eq!(solo_rank(entries), ("Gold IV".into(), 23));
-        assert_eq!(solo_rank(vec![]), ("Unranked".into(), 0));
+        let (rank, lp) = solo_rank(entries);
+        assert_eq!(rank.rank, "Gold IV");
+        assert_eq!(lp, 23);
+        assert_eq!(rank.solo, Some((24, 19)));
+        let (unranked, lp) = solo_rank(vec![]);
+        assert_eq!(unranked.rank, "Unranked");
+        assert_eq!(lp, 0);
+        assert_eq!(unranked.solo, None);
     }
 
     #[test]
@@ -901,9 +1004,81 @@ mod tests {
     }
 
     #[test]
+    fn public_history_excludes_custom_ambiguous_and_other_people() {
+        let game = |queue: i32, kind: &str| {
+            serde_json::from_value::<MatchInfo>(json!({
+                "gameType":kind,"queueId":queue,"gameDuration":1600,
+                "participants":[{"puuid":"player","championName":"Soraka","kills":4,
+                "deaths":2,"assists":18,"win":true}]}))
+            .unwrap()
+        };
+        for (queue, kind) in [(0, "MATCHED_GAME"), (420, "CUSTOM_GAME"), (420, "")] {
+            assert!(game(queue, kind)
+                .public_result("id".into(), "player")
+                .is_none());
+        }
+        assert!(game(420, "MATCHED_GAME")
+            .public_result("id".into(), "missing")
+            .is_none());
+        let recent = game(450, "MATCHED_GAME")
+            .public_result("id".into(), "player")
+            .unwrap();
+        assert_eq!(recent.champion, "Soraka");
+        assert_eq!(
+            (recent.kills, recent.deaths, recent.assists, recent.win),
+            (4, 2, 18, true)
+        );
+    }
+
+    #[test]
+    fn recent_cache_never_links_hidden_players_bots_or_other_servers() {
+        let key = ("test".to_string(), "player".to_string());
+        RECENT
+            .lock()
+            .unwrap()
+            .insert(key.clone(), (Instant::now(), vec![Match::default()]));
+        let player = LivePlayer {
+            name: "name#TAG".into(),
+            public_puuid: Some(key.1.clone()),
+            ..Default::default()
+        };
+        let hidden = LivePlayer {
+            name: "Hidden player".into(),
+            ..player.clone()
+        };
+        let bot = LivePlayer {
+            bot: true,
+            ..player.clone()
+        };
+        assert_eq!(
+            recent("", "", &hidden).err().as_deref(),
+            Some("Match history unavailable.")
+        );
+        assert_eq!(
+            recent("", "", &bot).err().as_deref(),
+            Some("Match history unavailable.")
+        );
+        let mut game = Live {
+            teams: vec![crate::model::LiveTeam {
+                players: vec![player, hidden, bot],
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        restore_recent("other", &mut game);
+        assert!(game.teams[0].players.iter().all(|p| p.recent.is_none()));
+        restore_recent("test", &mut game);
+        RECENT.lock().unwrap().remove(&key);
+        assert!(game.teams[0].players[0].recent.is_some());
+        assert!(game.teams[0].players[1..]
+            .iter()
+            .all(|p| p.recent.is_none()));
+    }
+
+    #[test]
     fn live_summary_uses_puuid_and_respects_hidden_players() {
         let game: Game = serde_json::from_value(json!({
-            "gameQueueConfigId":420,
+            "gameQueueConfigId":420,"gameId":12345678901u64,
             "participants":[
                 {"teamId":100, "puuid":"me", "championId":1},
                 {"teamId":100, "puuid":"teammate", "championId":2},
@@ -916,12 +1091,19 @@ mod tests {
         let summary = game
             .summary("me", &names, |id| {
                 assert_eq!(id, "them");
-                "Gold IV".into()
+                Standing {
+                    rank: "Gold IV".into(),
+                    solo: Some((25, 18)),
+                }
             })
             .unwrap();
         assert_eq!(summary.champion, "Annie");
+        assert_eq!(summary.game_id, Some(12345678901));
         assert_eq!(summary.teams.len(), 2);
         assert_eq!(summary.teams[1].players[0].rank, "Gold IV");
+        assert_eq!(summary.teams[1].players[0].solo, Some((25, 18)));
+        assert_eq!(visible_id(&summary.teams[1].players[0]), Some("them"));
+        assert_eq!(visible_id(&summary.teams[1].players[1]), None);
         assert_eq!(summary.teams[1].players[1].name, "Hidden player");
         assert!(game.summary("absent", &names, |_| unreachable!()).is_err());
     }

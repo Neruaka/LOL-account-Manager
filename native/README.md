@@ -1,4 +1,4 @@
-# League Desk 0.7.2 for Windows
+# League Desk 0.8.0 for Windows
 
 [Guide en français](README.fr.md)
 
@@ -6,7 +6,7 @@ League Desk is a local profile manager built with Rust, Iced and SQLite. You can
 
 ## Screenshots
 
-[Download for Windows x64](https://github.com/Neruaka/LOL-account-Manager/releases/download/v0.7.2/LeagueDesk-0.7.2-Windows-x64.zip) · [Release notes](https://github.com/Neruaka/LOL-account-Manager/releases/tag/v0.7.2) · [Picker](images/picker-en.png) · [Customization](images/edit-en.png) · [Settings](images/settings-en.png)
+[Download for Windows x64](https://github.com/Neruaka/LOL-account-Manager/releases/download/v0.8.0/LeagueDesk-0.8.0-Windows-x64.zip) · [Release notes](https://github.com/Neruaka/LOL-account-Manager/releases/tag/v0.8.0) · [Picker](images/picker-en.png) · [Customization](images/edit-en.png) · [Settings](images/settings-en.png)
 
 ![Dashboard with fictional profiles and match results](images/art-en.png)
 
@@ -23,6 +23,32 @@ League Desk is a local profile manager built with Rust, Iced and SQLite. You can
 3. Choose **Play League** and select a profile. You can also use keys **1–9** or the tray menu. **Esc** dismisses the picker. If the launcher cannot be found, set the full local path to `RiotClientServices.exe` in **Settings**.
 4. Sign in through Riot Client and check the active Riot ID before clicking **Play**. [Riot's client FAQ](https://support.riotgames.com/en-us/riot/client/riot-client-faq) explains the PC launch flow.
 5. The manager stays in the tray when closed. Left-click the icon to open it. Right-click for **Choose account**, **Open manager** or **Quit**. It does not change Windows startup or existing shortcuts.
+
+## Progress
+
+![Example LP history, goal and activity](images/progress-en.png)
+
+1. Open **Progress**. Select a profile from the list or a comparison row. Choose a Solo/Duo goal. The vault remembers it for that profile. **Goal reached** marks a division at or above the target.
+2. Select **7, 30 or 90 days** for the chart, LP changes and comparison. Successful syncs record rank readings. Upgrading provides at most the last timestamped rank. Two comparable readings within the selected period are required for a chart.
+3. Compare current rank, observed gains and losses, win rate and play time. Total play time covers all recorded durations. The current streak uses the selected profile’s latest dated results across queues.
+4. The activity calendar groups all profiles over 13 weeks, Monday through Sunday in local time. Hover a day for its date and game count. The light border marks today.
+
+Gains and losses sum positive and negative changes between consecutive readings. Gold I 89 LP to Platinum IV 16 LP counts as +27 LP. Each division through Master spans 100 LP. Master, Grandmaster and Challenger share one LP counter. An unranked reading or UTC year change starts a new series. Multiple games between syncs yield only their net change. The app cannot reconstruct per-game LP.
+
+## Keyboard picker
+
+![Searching for one profile](images/picker-search-en.png)
+
+Open **Play League.exe** for pinned favorites, last known champion, result, date and LP change between the latest comparable readings. The search updates while typing. The existing sign-in choices still apply.
+
+| Key | Action |
+| --- | --- |
+| Tab or / | Search by profile, Riot ID or region |
+| ↑ / ↓, Home / End | Move through results |
+| Enter | Choose the highlighted profile |
+| F2 | Toggle favorite |
+| 1 to 9 | Select a result outside text entry |
+| Esc | Close the picker |
 
 ## Sync and sorting
 
@@ -127,11 +153,17 @@ The match screen displays 20 games. Sync reuses cached details and retains up to
 
 Open **Companion → Demo** for offline 5v5, ARAM, Arena and Swarm examples. No account, key or game installation is needed. Demo games are never saved.
 
+Resize the window or choose **Compact** for a short view of champions, spells and ranks. Full view includes public Solo/Duo records. Team comparisons use available wins and losses and show coverage. They do not predict the winner.
+
+Choose **Load** to fetch up to three recent matchmaking results for one visible human player at a time. Hover a result for a summary. Bots and hidden players are excluded. Results are held in memory with a five-minute cache. Access and rate limits may leave gaps. Public champion and spell icons come from Data Dragon.
+
+![Compact roster demo](images/compact-en.png)
+
 ![Sample two-team roster](images/scout-en.png)
 
 For live data, add a valid key, enable tracking under **View → Edit**, save and sync. Enable automatic opening in **Settings** or open the companion manually. Refresh checks all tracked profiles. Active games sort first.
 
-The roster accepts all League modes returned by Spectator v5 except TFT. It groups every participant by reported team or subteam and shows the champion, recognized spells, visible name and Solo Queue rank when available. Rank lookups skip bots and hidden players. Results stay in memory for six hours. Rate limits can delay lookups. Unknown queues keep their code. Without team identifiers the list stays ungrouped. Riot may omit custom games, temporary queues, PvE games or individual fields. No game files are inspected.
+The roster accepts all League modes returned by Spectator v5 except TFT. It groups every participant by reported team or subteam and shows the champion, recognized spells, visible name and Solo Queue rank when available. Rank lookups skip bots and hidden players. Rank lookups are cached in memory for six hours. Rate limits can delay lookups. Unknown queues keep their code. Without team identifiers the list stays ungrouped. Riot may omit custom games, temporary queues, PvE games or individual fields. No game files are inspected.
 
 [Arena example](images/arena-en.png) · [Queue reference](https://static.developer.riotgames.com/docs/lol/queues.json)
 

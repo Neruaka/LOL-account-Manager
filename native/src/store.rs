@@ -189,6 +189,7 @@ fn read_legacy(db: &Connection) -> rusqlite::Result<Data> {
             last_played: String::new(),
             matches,
             record: Default::default(),
+            progress: Default::default(),
             favorite: false,
             autofill: false,
             submit_login: false,

@@ -40,10 +40,11 @@ pub struct Account {
     pub last_sync: String,
     pub last_played: String,
     pub matches: Vec<Match>,
+    pub progress: crate::progress::Progress,
     pub record: crate::stats::Record,
 }
 
-#[derive(Clone, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Match {
     pub id: String,
@@ -59,6 +60,7 @@ pub struct Match {
 
 #[derive(Clone, Debug, Default)]
 pub struct Live {
+    pub game_id: Option<u64>,
     pub champion: String,
     pub queue: String,
     pub teams: Vec<LiveTeam>,
@@ -71,6 +73,10 @@ pub struct LiveTeam {
 
 #[derive(Clone, Debug, Default)]
 pub struct LivePlayer {
+    // Roster details are transient, never part of Data or the saved vault.
+    pub public_puuid: Option<String>,
+    pub solo: Option<(u32, u32)>,
+    pub recent: Option<Vec<Match>>,
     pub is_me: bool,
     pub bot: bool,
     pub spells: Vec<String>,

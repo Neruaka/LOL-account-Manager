@@ -6,6 +6,8 @@ mod keys;
 mod lang;
 mod launcher;
 mod model;
+mod progress;
+mod recent;
 mod riot;
 mod scout;
 mod session;
@@ -35,6 +37,7 @@ const REGIONS: &[&str] = &[
 ];
 #[derive(Copy, Clone, PartialEq)]
 enum Page {
+    Progress,
     Home,
     Stats,
     Champions,
@@ -67,6 +70,11 @@ enum Field {
 }
 #[derive(Clone)]
 enum Msg {
+    Goal(String, String),
+    Period(i64),
+    Profile(String),
+    Recent(String, String),
+    CompactScout(bool),
     Tick,
     Frame(Instant),
     English(bool),
@@ -98,6 +106,10 @@ enum Msg {
     CancelFill,
     Shortcut,
     Pick(String),
+    PickerPin(String),
+    PickerFilter(String),
+    PickerSubmit,
+    PickerCaptured(Id, iced::keyboard::Key),
     BackToPicker,
     FinishPick,
     Copy(String, bool),
@@ -123,6 +135,7 @@ impl std::fmt::Debug for Msg {
     }
 }
 enum ResultMsg {
+    History(recent::Reply),
     Artwork(art::Asset, Option<iced::widget::image::Handle>),
     Filled(u64, autofill::Outcome),
     Synced(u64, String, Result<Box<Account>, String>),
@@ -161,6 +174,8 @@ struct Desk {
     legacy: PathBuf,
     main: Option<Id>,
     picker: Option<Id>,
+    picker_query: String,
+    picker_cursor: usize,
     companion: Option<Id>,
     page: Page,
     selected: String,
@@ -192,6 +207,10 @@ struct Desk {
     switch_until: Option<Instant>,
     fill_ticket: u64,
     fill_deadline: Instant,
+    focus_profile: String,
+    days: i64,
+    recent_loading: Option<(String, String)>,
+    compact_scout: bool,
     live: HashMap<String, Result<Option<Live>, String>>,
     polling: HashSet<String>,
     epoch: u64,
@@ -247,6 +266,7 @@ fn create_desk(
     events: Receiver<tray::Event>,
 ) -> Desk {
     stats::seed(&mut data.accounts);
+    data.accounts.iter_mut().for_each(progress::sample);
     let now = Instant::now();
     let (tx, rx) = mpsc::channel();
     Desk {
@@ -259,6 +279,8 @@ fn create_desk(
         legacy,
         main: None,
         picker: None,
+        picker_query: String::new(),
+        picker_cursor: 0,
         companion: None,
         page: Page::Home,
         selected: String::new(),
@@ -291,6 +313,10 @@ fn create_desk(
         fill_ticket: 0,
         fill_deadline: now,
         live: HashMap::new(),
+        days: 30,
+        focus_profile: String::new(),
+        recent_loading: None,
+        compact_scout: false,
         polling: HashSet::new(),
         epoch: 0,
         next_poll: now,
@@ -343,7 +369,7 @@ impl Desk {
         }
     }
     fn load_art(&mut self) {
-        let needed: HashSet<_> = self
+        let mut needed: HashSet<_> = self
             .data
             .accounts
             .iter()
@@ -354,6 +380,17 @@ impl Desk {
                     .map(art::Asset::champion),
             )
             .collect();
+        for game in self
+            .live
+            .values()
+            .filter_map(|r| r.as_ref().ok()?.as_ref())
+            .chain(self.demo.map(scout::demo).as_ref())
+        {
+            for p in game.teams.iter().flat_map(|t| &t.players) {
+                needed.insert(art::Asset::champion(&p.champion));
+                needed.extend(p.spells.iter().filter_map(|s| art::spell_asset(s)));
+            }
+        }
         self.images.retain(|asset, _| needed.contains(asset));
         self.requested.retain(|asset| needed.contains(asset));
         for asset in needed {
@@ -386,6 +423,19 @@ impl Desk {
             iced::time::every(Duration::from_millis(380)).map(|_| Msg::Tick),
             window::close_events().map(Msg::Closed),
             iced::event::listen_with(|e, status, id| {
+                // TextInput consumes Escape and F2 while focused. Forward only
+                // these picker commands. Captured digits must remain typed text.
+                if status == iced::event::Status::Captured {
+                    use iced::keyboard::{key::Named, Key};
+                    if let iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
+                        key: key @ Key::Named(Named::Escape | Named::F2),
+                        ..
+                    }) = e
+                    {
+                        return Some(Msg::PickerCaptured(id, key));
+                    }
+                    return None;
+                }
                 if status == iced::event::Status::Ignored {
                     if let iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
                         key, ..
@@ -404,13 +454,15 @@ impl Desk {
         }
         let (slot, size, min) = match win {
             Win::Main => (&mut self.main, (1120., 740.), (930., 550.)),
-            Win::Picker => (&mut self.picker, (530., 570.), (466., 380.)),
+            Win::Picker => (&mut self.picker, (580., 748.), (516., 540.)),
             Win::Companion => (&mut self.companion, (560., 690.), (430., 360.)),
         };
         if let Some(id) = *slot {
             return Task::batch([window::minimize(id, false), window::gain_focus(id)]);
         }
         if win == Win::Picker {
+            self.picker_query.clear();
+            self.picker_cursor = 0;
             self.picked.clear();
         }
         let icon = window::icon::from_rgba(
@@ -503,6 +555,7 @@ impl Desk {
         self.epoch += 1;
         self.polling.clear();
         self.live.clear();
+        self.recent_loading = None;
         self.next_poll = Instant::now();
     }
     fn tick(&mut self) -> Task<Msg> {
@@ -626,6 +679,7 @@ impl Desk {
                             Ok(new) if identity(a) == identity(&new) => {
                                 if !a.puuid.is_empty() && a.puuid != new.puuid {
                                     a.record = Default::default();
+                                    a.progress = Default::default();
                                 }
                                 a.record.merge_sync(new.record);
                                 a.record.capture(&new.matches);
@@ -635,6 +689,7 @@ impl Desk {
                                 a.lp = new.lp;
                                 a.matches = new.matches;
                                 a.last_sync = new.last_sync;
+                                progress::sample(a);
                                 let name = a.name.clone();
                                 if self.persist(d) {
                                     self.load_art();
@@ -659,6 +714,7 @@ impl Desk {
                         }
                     }
                 }
+                ResultMsg::History(reply) => self.finish_recent(reply),
                 ResultMsg::Live(epoch, id, r) if epoch == self.epoch => {
                     self.polling.remove(&id);
                     if r.as_ref().is_err_and(|e| e == riot::DENIED) {
@@ -684,6 +740,9 @@ impl Desk {
                     self.live.insert(id.clone(), r);
                     if now_live {
                         self.demo = None;
+                    }
+                    if was_live || now_live {
+                        self.load_art();
                     }
                     if !was_live && now_live && self.data.companion && self.companion.is_none() {
                         tasks.push(self.open(Win::Companion));
@@ -746,22 +805,22 @@ impl Desk {
                     self.demo = None;
                 }
             }
+            Msg::PickerFilter(value) => return self.picker_filter(value),
+            Msg::PickerPin(id) => return self.picker_pin(id),
+            Msg::PickerSubmit => {
+                return self.picker_key(iced::keyboard::Key::Named(
+                    iced::keyboard::key::Named::Enter,
+                ))
+            }
+            Msg::PickerCaptured(id, key) => {
+                if self.picker == Some(id) {
+                    return self.picker_key(key);
+                }
+            }
             Msg::Keypress(id, key) => {
                 use iced::keyboard::{key::Named, Key};
                 if self.picker == Some(id) {
-                    if key == Key::Named(Named::Escape) {
-                        return window::close(id);
-                    }
-                    if !self.picked.is_empty() {
-                        return Task::none();
-                    }
-                    if let Key::Character(ref c) = key {
-                        if let Ok(n @ 1..=9) = c.parse::<usize>() {
-                            if let Some(a) = self.picker_accounts().get(n - 1) {
-                                return self.update(Msg::Pick(a.id.clone()));
-                            }
-                        }
-                    }
+                    return self.picker_key(key);
                 }
                 if self.main == Some(id) && key == Key::Named(Named::Escape) {
                     self.go(Page::Home);
@@ -1067,6 +1126,7 @@ impl Desk {
                 match self.store.import_legacy(&self.legacy) {
                     Ok(mut old) => {
                         stats::seed(&mut old.accounts);
+                        old.accounts.iter_mut().for_each(progress::sample);
                         old.watch = self.data.watch;
                         old.auto_sync = self.data.auto_sync;
                         old.english = self.data.english;
@@ -1091,7 +1151,23 @@ impl Desk {
             Msg::Sync(id) => self.enqueue_sync(id),
             Msg::Older(id) => self.enqueue_older(id),
             Msg::Filter(filter) => self.filter = filter,
-            Msg::Demo(mode) => self.demo = mode,
+            Msg::Demo(mode) => {
+                self.demo = mode;
+                self.load_art();
+            }
+            Msg::CompactScout(v) => self.compact_scout = v,
+            Msg::Recent(id, name) => self.fetch_recent(id, name),
+            Msg::Period(days) => self.days = days,
+            Msg::Profile(id) => self.focus_profile = id,
+            Msg::Goal(id, goal) => {
+                let mut d = self.data.clone();
+                if let Some(a) = d.accounts.iter_mut().find(|a| a.id == id) {
+                    if goal.is_empty() || stats::DIVISIONS.contains(&goal.as_str()) {
+                        a.progress.goal = goal;
+                        self.persist(d);
+                    }
+                }
+            }
             Msg::Refresh => self.refresh(),
         }
         Task::none()
@@ -1152,6 +1228,7 @@ fn upsert(d: &mut Data, mut input: Account) -> Result<String, String> {
         if identity(a) != identity(&input) {
             input.icon_id = None;
             input.record = Default::default();
+            input.progress = Default::default();
             input.puuid.clear();
             input.rank.clear();
             input.lp = 0;
@@ -1163,6 +1240,7 @@ fn upsert(d: &mut Data, mut input: Account) -> Result<String, String> {
             input.matches.clear();
         } else {
             input.record = a.record.clone();
+            input.progress = a.progress.clone();
             input.icon_id = a.icon_id;
             input.puuid = a.puuid.clone();
             input.rank = a.rank.clone();

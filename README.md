@@ -1,12 +1,12 @@
 # League Desk · LoL Account Manager
 
-A Windows desktop manager for your own League of Legends profiles. This repository contains the native Rust application **0.7.2** alongside the original Tauri application. Both use local storage and have separate databases.
+A Windows desktop manager for your own League of Legends profiles. This repository contains the native Rust application **0.8.0** alongside the original Tauri application. Both use local storage and have separate databases.
 
 [Guide en français](native/README.fr.md) · [Native application guide](native/README.md) · [Original app and migration](docs/legacy.md)
 
-## League Desk 0.7.2 for Windows x64
+## League Desk 0.8.0 for Windows x64
 
-[Download the portable ZIP](https://github.com/Neruaka/LOL-account-Manager/releases/download/v0.7.2/LeagueDesk-0.7.2-Windows-x64.zip) · [Release notes and SHA-256](https://github.com/Neruaka/LOL-account-Manager/releases/tag/v0.7.2) · [French guide](native/README.fr.md)
+[Download the portable ZIP](https://github.com/Neruaka/LOL-account-Manager/releases/download/v0.8.0/LeagueDesk-0.8.0-Windows-x64.zip) · [Release notes and SHA-256](https://github.com/Neruaka/LOL-account-Manager/releases/tag/v0.8.0) · [French guide](native/README.fr.md)
 
 Extract the archive, keep both executables together and open **league-desk.exe**. Use **Play League.exe** to choose an account before starting Riot Client. The portable builds are unsigned. The screenshots use fictional profiles and results.
 
@@ -15,6 +15,14 @@ Extract the archive, keep both executables together and open **league-desk.exe**
 ![Accounts dashboard with recent games and ranked profiles](native/images/art-en.png)
 
 [Picker](native/images/picker-en.png) · [Match history](native/images/details-en.png) · [Card colors](native/images/edit-en.png) · [Settings](native/images/settings-en.png)
+
+## Progress dashboard
+
+Choose a profile in **Progress**. Set a Solo/Duo goal, switch between 7, 30 and 90 days and compare your profiles. The chart uses saved rank readings. The activity calendar and total play time cover recorded matches across accounts.
+
+![LP history, activity calendar and profile comparison](native/images/progress-en.png)
+
+[Keyboard picker](native/images/picker-search-en.png) · [Compact live scout](native/images/compact-en.png) · [How LP changes are measured](native/README.md#progress)
 
 ## Sync and sorting
 
@@ -54,6 +62,8 @@ The app opens in French. Select **EN** at the bottom of the sidebar for the Engl
 ## Live scout
 
 Open **En direct → Démo** or **Companion → Demo** to explore four offline examples without League, a profile or an API key. Live games appear first. The companion groups all participants reported by League Spectator v5. It supports multiple teams, unknown queues, bots and incomplete rosters. Availability depends on Riot. Teamfight Tactics is excluded.
+
+The resizable companion has a compact layout, champion and spell icons, public Solo/Duo records, team comparisons and on-demand recent results for visible human players. Hidden identities stay hidden. The comparison includes only available public records.
 
 ![Live roster demo with champions, spells and solo ranks](native/images/scout-en.png)
 

@@ -331,7 +331,7 @@ pub fn top(accounts: &[Account], filter: &Filter) -> Vec<(String, Totals)> {
 
 // Use a fixed official display order. LP only breaks ties in one division.
 // The average is a rounded location in this list, never a hidden rating.
-const DIVISIONS: &[&str] = &[
+pub const DIVISIONS: &[&str] = &[
     "Iron IV",
     "Iron III",
     "Iron II",

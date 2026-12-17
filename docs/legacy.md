@@ -4,11 +4,13 @@ The original Windows application uses [React and TypeScript](../src/), [Tauri v2
 
 **The legacy database stores login usernames, passwords and the Riot API key in plain text.** Anyone with access to the file can read them. Use dummy data during development and keep the database, backups and logs out of Git and support requests.
 
-[League Desk 0.7.2](../native/README.md) · [Champion statistics](../native/images/eve-en.png) · [Sync queue](../native/images/batch-en.png)
+[League Desk 0.8.0](../native/README.md) · [Champion statistics](../native/images/eve-en.png) · [Sync queue](../native/images/batch-en.png)
+
+The [progress dashboard](../native/images/progress-en.png) uses dated rank readings. An imported rank can seed the first reading. Sync after ranked games to track subsequent changes. Imported match dates contribute to the activity calendar.
 
 ## Move to League Desk
 
-[Get League Desk 0.7.2](https://github.com/Neruaka/LOL-account-Manager/releases/tag/v0.7.2). The dashboard below is the new application. French is the default language. Choose **EN** at the bottom left for the English labels in this guide.
+[Get League Desk 0.8.0](https://github.com/Neruaka/LOL-account-Manager/releases/tag/v0.8.0). The dashboard below is the new application. French is the default language. Choose **EN** at the bottom left for the English labels in this guide.
 
 Already using League Desk 0.6 or later? Follow the [native upgrade steps](../native/README.md#upgrading). Skip the import below.
 

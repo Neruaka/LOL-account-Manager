@@ -1,10 +1,10 @@
-# League Desk 0.7.2 pour Windows
+# League Desk 0.8.0 pour Windows
 
 [Guide technique en anglais](README.md)
 
 ## Aperçu
 
-[Télécharger pour Windows x64](https://github.com/Neruaka/LOL-account-Manager/releases/download/v0.7.2/LeagueDesk-0.7.2-Windows-x64.zip) · [Notes de version](https://github.com/Neruaka/LOL-account-Manager/releases/tag/v0.7.2) · [Sélecteur](images/picker-art.png) · [Personnalisation](images/edit.png) · [Paramètres](images/settings.png)
+[Télécharger pour Windows x64](https://github.com/Neruaka/LOL-account-Manager/releases/download/v0.8.0/LeagueDesk-0.8.0-Windows-x64.zip) · [Notes de version](https://github.com/Neruaka/LOL-account-Manager/releases/tag/v0.8.0) · [Sélecteur](images/picker-art.png) · [Personnalisation](images/edit.png) · [Paramètres](images/settings.png)
 
 ![Tableau de bord avec quatre profils fictifs](images/art.png)
 
@@ -22,6 +22,34 @@ Les profils, rangs et résultats illustrés sont fictifs.
 2. Pour récupérer tes anciens comptes, utilise **Importer mes anciens comptes** avant d’ajouter un profil. Sinon, clique sur **Ajouter un compte** et indique séparément le nom de jeu, le tag et le serveur. Les identifiants de connexion et la clé API sont facultatifs.
 3. Lance **Play League.exe** et choisis un profil à la souris ou avec les touches **1 à 9**. Le raccourci de l’application permet de choisir avant le lancement. Si tu ouvres League directement, la détection peut intervenir après la connexion.
 4. Si le client est introuvable, ouvre **Paramètres** et renseigne le chemin complet vers `RiotClientServices.exe`. Le bouton **Quitter** ferme complètement le gestionnaire. La croix laisse l’application active dans la zone de notification.
+
+## Progression
+
+![Progression, objectif et activité sur des comptes fictifs](images/progress.png)
+
+1. Ouvre **Progression** et sélectionne un profil dans la liste ou clique sur une ligne du comparatif. Choisis un objectif Solo/Duo. Le coffre l’enregistre pour ce compte. La mention **Objectif atteint** apparaît lorsque le profil atteint ou dépasse la division choisie.
+2. Choisis **7, 30 ou 90 jours** pour la courbe, les variations de PL et le comparatif. Chaque synchronisation de rang réussie fournit un relevé. La version précédente fournit au plus le dernier rang daté. Il faut deux relevés dans la période pour tracer la courbe.
+3. Le tableau compare le rang actuel, les gains et pertes observés, le taux de victoire et la durée sur la période. Le temps total additionne toutes les parties connues avec une durée. La série actuelle correspond aux derniers résultats datés du compte, tous modes confondus.
+4. Le calendrier regroupe les parties de tous tes comptes sur 13 semaines, du lundi au dimanche, en heure locale. Survole une case pour voir la date et le nombre de parties. Le contour clair marque aujourd’hui.
+
+Les gains et pertes additionnent les écarts positifs et négatifs entre relevés successifs. Une promotion de Or I 89 PL à Platine IV 16 PL donne +27 PL. Les divisions valent 100 PL jusqu’à Maître. Maître, Grand Maître et Challenger partagent ensuite le même compteur de PL. Une période sans classement ou un changement d’année UTC interrompt la série de relevés. Deux synchronisations espacées ne permettent de connaître que la variation nette entre elles. Aucune variation par partie n’est inventée.
+
+## Sélecteur au clavier
+
+![Recherche d’un profil avant le lancement](images/picker-search.png)
+
+**Play League.exe** ouvre les profils avec les favoris en tête. La dernière partie connue indique le champion, le résultat et la date. La variation de PL porte sur les deux derniers relevés comparables.
+
+| Touche | Action |
+| --- | --- |
+| Tab ou / | Accéder à la recherche par profil, Riot ID ou serveur |
+| ↑ / ↓, Début / Fin | Parcourir les résultats |
+| Entrée | Choisir le profil sélectionné |
+| F2 | Épingler ou retirer des favoris |
+| 1 à 9 | Choisir un résultat hors saisie de texte |
+| Échap | Fermer le sélecteur |
+
+La recherche agit au fil de la frappe. Le choix du profil conserve les réglages de connexion existants.
 
 ## Synchronisation et tri
 
@@ -82,6 +110,12 @@ La limite de téléchargement de l’archive des rangs est de 96 Mio. Seules les
 ## En direct
 
 Ouvre **En direct → Démo**. Passe de 5v5 à ARAM, Arène ou Swarm sans compte, sans clé et sans client installé. Les données de démonstration restent en mémoire et ne sont jamais ajoutées aux comptes.
+
+La fenêtre est redimensionnable. Clique sur **Compact** pour réduire les lignes et garder champions, sorts et rangs. Le mode complet présente les bilans Solo/Duo publics. La comparaison additionne victoires et défaites disponibles par équipe et précise la couverture. Elle ne prédit pas l’issue du match.
+
+**Charger** demande les résultats récents d’un joueur visible à la fois, jusqu’à trois parties de matchmaking. Survole un résultat pour consulter son résumé. Les bots et joueurs masqués sont exclus. Les résultats restent en mémoire avec un cache de cinq minutes. Les données peuvent manquer si Riot refuse la requête ou limite le débit. Les portraits et icônes de sorts publics utilisent Data Dragon.
+
+![Suivi compact en démonstration](images/compact.png)
 
 ![Exemple de suivi des deux équipes en 5v5](images/scout-fr.png)
 
