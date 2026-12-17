@@ -6,7 +6,9 @@ The original Windows application uses [React and TypeScript](../src/), [Tauri v2
 
 ## Move to League Desk
 
-[Get the native build](https://github.com/Neruaka/LOL-account-Manager/releases). The dashboard below is the new application. French is the default language. Choose **EN** at the bottom left for the English labels in this guide.
+[Get League Desk 0.7.0](https://github.com/Neruaka/LOL-account-Manager/releases/tag/v0.7.0). The dashboard below is the new application. French is the default language. Choose **EN** at the bottom left for the English labels in this guide.
+
+Already using League Desk 0.6 or the 0.7 preview? Follow the [native upgrade steps](../native/README.md#upgrading). Skip the import below.
 
 ![Empty League Desk dashboard before migration](../native/images/empty.png)
 
@@ -15,6 +17,7 @@ The original Windows application uses [React and TypeScript](../src/), [Tauri v2
 2. Open League Desk under the same Windows account. On an empty dashboard, choose **Import previous accounts** and review the confirmation. The option appears when the old database is detected.
 3. Check your accounts and match histories in League Desk. Review the API key and live tracking options in **Settings**.
 4. Quit and reopen League Desk to verify that the imported data was saved.
+5. Check [Statistics](../native/images/stats-en.png) and [Champions](../native/images/champions-en.png). Imported matches contribute to both pages. Sync each account to fetch recent results.
 
 | Windows file | Purpose |
 | --- | --- |

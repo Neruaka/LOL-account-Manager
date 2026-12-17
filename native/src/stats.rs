@@ -13,10 +13,18 @@ pub struct Record {
 }
 
 pub fn key(name: &str) -> String {
-    name.chars()
+    let normalized: String = name
+        .chars()
         .filter(|c| c.is_alphanumeric())
         .flat_map(char::to_lowercase)
-        .collect()
+        .collect();
+    // Match history and live display names can use different identifiers.
+    match normalized.as_str() {
+        "monkeyking" => "wukong".into(),
+        "nunu" => "nunuwillump".into(),
+        "renata" => "renataglasc".into(),
+        _ => normalized,
+    }
 }
 
 fn valid(name: &str) -> bool {
@@ -32,9 +40,14 @@ impl Record {
     }
     pub fn observe(&mut self, champion: &str) {
         if valid(champion) {
-            self.champions
-                .entry(key(champion))
-                .or_insert_with(|| champion.trim().to_owned());
+            let id = key(champion);
+            let name = match id.as_str() {
+                "wukong" => "Wukong",
+                "nunuwillump" => "Nunu & Willump",
+                "renataglasc" => "Renata Glasc",
+                _ => champion.trim(),
+            };
+            self.champions.entry(id).or_insert_with(|| name.to_owned());
         }
     }
     pub fn capture(&mut self, matches: &[Match]) {
@@ -62,6 +75,11 @@ impl Record {
 
 pub fn seed(accounts: &mut [Account]) {
     for a in accounts {
+        // Migrate names already stored by the preview, including old games
+        // whose details have since rolled off.
+        for name in std::mem::take(&mut a.record.champions).into_values() {
+            a.record.observe(&name);
+        }
         a.record.capture(&a.matches);
     }
 }
@@ -226,6 +244,33 @@ mod tests {
         assert!(!r.exact("Vi"));
         r.observe("Vi");
         assert!(r.exact("VI"));
+    }
+    #[test]
+    fn live_and_match_aliases_merge_even_after_preview_upgrade() {
+        let mut a = Account::default();
+        a.record
+            .champions
+            .insert("monkeyking".into(), "MonkeyKing".into());
+        a.matches = vec![game(1, "Nunu", true), game(2, "Renata", false)];
+        a.record.observe("Nunu & Willump");
+        seed(std::slice::from_mut(&mut a));
+        assert!(a.record.exact("Wukong") && a.record.exact("MonkeyKing"));
+        assert!(a.record.exact("Renata Glasc") && a.record.exact("Nunu"));
+        assert_eq!(
+            champions(&[a]),
+            ["Nunu & Willump", "Renata Glasc", "Wukong"]
+        );
+    }
+    #[test]
+    fn rounded_divisions_and_top_tiers() {
+        let mut profiles = ["MASTER I", "Grandmaster", "Unranked"].map(|rank| Account {
+            rank: rank.into(),
+            ..Default::default()
+        });
+        assert_eq!(summary(&profiles).average, Some("Grandmaster"));
+        profiles[0].rank = "Challenger I".into();
+        assert_eq!(summary(&profiles).average, Some("Challenger"));
+        assert_eq!(summary(&profiles).ranked, 2);
     }
     #[test]
     fn old_vault_and_no_results() {
