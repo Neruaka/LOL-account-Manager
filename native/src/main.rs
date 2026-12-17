@@ -108,6 +108,8 @@ enum Msg {
     ClipboardKey(Option<String>),
     Import,
     Sync(String),
+    Older(String),
+    Filter(stats::Filter),
     Refresh,
     Demo(Option<usize>),
     Dismiss,
@@ -173,6 +175,9 @@ struct Desk {
     tx: Sender<ResultMsg>,
     rx: Receiver<ResultMsg>,
     syncing: HashSet<String>,
+    older: HashSet<String>,
+    refresh_after_page: HashSet<String>,
+    filter: stats::Filter,
     pending_sync: std::collections::VecDeque<String>,
     active_sync: Option<String>,
     sort: Sort,
@@ -268,6 +273,9 @@ fn create_desk(
         tx,
         rx,
         syncing: HashSet::new(),
+        older: HashSet::new(),
+        refresh_after_page: HashSet::new(),
+        filter: stats::Filter::default(),
         pending_sync: Default::default(),
         active_sync: None,
         sort: Sort::Default,
@@ -340,11 +348,16 @@ impl Desk {
             .accounts
             .iter()
             .flat_map(art::Asset::for_account)
+            .chain(
+                stats::champions(&self.data.accounts)
+                    .into_iter()
+                    .map(art::Asset::champion),
+            )
             .collect();
         self.images.retain(|asset, _| needed.contains(asset));
         self.requested.retain(|asset| needed.contains(asset));
         for asset in needed {
-            if !self.images.contains_key(&asset) && self.requested.insert(asset) {
+            if !self.images.contains_key(&asset) && self.requested.insert(asset.clone()) {
                 let _ = self.artwork.send(asset);
             }
         }
@@ -567,13 +580,54 @@ impl Desk {
                         continue;
                     }
                     self.syncing.remove(&id);
+                    let older = self.older.remove(&id);
+                    if older && self.refresh_after_page.remove(&id) {
+                        self.enqueue_sync(id.clone());
+                    }
                     let mut d = self.data.clone();
                     if let Some(a) = d.accounts.iter_mut().find(|a| a.id == id) {
                         match result {
+                            Ok(new) if older => {
+                                if identity(a) != identity(&new)
+                                    || a.puuid.is_empty()
+                                    || a.puuid != new.puuid
+                                {
+                                    continue;
+                                }
+                                // An old page augments the archive. Keep the recent
+                                // 20 games, current rank, LP and latest sync timestamp.
+                                let before = a.record.stats("", &stats::Filter::default()).games;
+                                a.record.merge_sync(new.record);
+                                let added = a
+                                    .record
+                                    .stats("", &stats::Filter::default())
+                                    .games
+                                    .saturating_sub(before);
+                                let done = a.record.exhausted();
+                                if self.persist(d) {
+                                    self.load_art();
+                                    let status = if done {
+                                        self.l(
+                                            "Fin de l’historique disponible.",
+                                            "End of available history.",
+                                        )
+                                    } else {
+                                        self.l("Historique enrichi.", "History updated.")
+                                    };
+                                    self.notify(
+                                        format!(
+                                            "{status} +{added} {}",
+                                            self.l("partie(s)", "game(s)")
+                                        ),
+                                        false,
+                                    );
+                                }
+                            }
                             Ok(new) if identity(a) == identity(&new) => {
                                 if !a.puuid.is_empty() && a.puuid != new.puuid {
                                     a.record = Default::default();
                                 }
+                                a.record.merge_sync(new.record);
                                 a.record.capture(&new.matches);
                                 a.puuid = new.puuid;
                                 a.icon_id = new.icon_id;
@@ -592,6 +646,12 @@ impl Desk {
                             }
                             Ok(_) => {}
                             Err(e) if e == riot::DENIED => {
+                                if older {
+                                    self.older.insert(id.clone());
+                                    if self.syncing.contains(&id) {
+                                        self.refresh_after_page.insert(id.clone());
+                                    }
+                                }
                                 self.resume_sync.insert(id);
                                 self.deny_key();
                             }
@@ -615,7 +675,9 @@ impl Desk {
                             let mut d = self.data.clone();
                             if let Some(a) = d.accounts.iter_mut().find(|a| a.id == id) {
                                 a.record.observe(&game.champion);
-                                self.persist(d);
+                                if self.persist(d) {
+                                    self.load_art();
+                                }
                             }
                         }
                     }
@@ -786,6 +848,8 @@ impl Desk {
                 if self.persist(d) {
                     self.load_art();
                     self.resume_sync.remove(&self.selected);
+                    self.older.remove(&self.selected);
+                    self.refresh_after_page.remove(&self.selected);
                     self.syncing.remove(&self.selected);
                     self.pending_sync.retain(|id| id != &self.selected);
                     self.go(Page::Home);
@@ -959,6 +1023,8 @@ impl Desk {
                     if changed && candidate.is_empty() {
                         self.key_changed();
                         self.resume_sync.clear();
+                        self.older.clear();
+                        self.refresh_after_page.clear();
                         self.notify("Key removed. Sync paused.", false);
                     } else if changed || self.key_denied {
                         self.check_key(candidate, keys::Purpose::Replace);
@@ -1023,6 +1089,8 @@ impl Desk {
                 }
             }
             Msg::Sync(id) => self.enqueue_sync(id),
+            Msg::Older(id) => self.enqueue_older(id),
+            Msg::Filter(filter) => self.filter = filter,
             Msg::Demo(mode) => self.demo = mode,
             Msg::Refresh => self.refresh(),
         }

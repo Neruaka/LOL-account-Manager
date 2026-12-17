@@ -254,12 +254,64 @@ fn emblem(rank: &'static str) -> Option<Vec<u8>> {
     cached(&format!("league-{rank}.png"), || ICONS.get(rank).cloned())
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Clone, PartialEq, Eq, Hash)]
 pub enum Asset {
     Profile(u32),
+    Champion(String),
     Tier(&'static str),
 }
+fn champion_icon(key: &str) -> Option<Vec<u8>> {
+    if key.is_empty() || key.len() > 60 || !key.bytes().all(|c| c.is_ascii_alphanumeric()) {
+        return None;
+    }
+    cached(&format!("champion-{key}.png"), || {
+        static NAMES: LazyLock<Option<std::collections::HashMap<String, String>>> =
+            LazyLock::new(|| {
+                let bytes = download(
+                    &format!("cdn/{}/data/en_US/champion.json", current_patch()),
+                    2 * 1024 * 1024,
+                )?;
+                let json: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
+                let mut names = std::collections::HashMap::new();
+                for (id, info) in json["data"].as_object()? {
+                    if !id.bytes().all(|c| c.is_ascii_alphanumeric()) {
+                        continue;
+                    }
+                    for name in [id.as_str(), info["name"].as_str().unwrap_or(id)] {
+                        names.insert(crate::stats::key(name), id.to_owned());
+                    }
+                }
+                Some(names)
+            });
+        let id = NAMES.as_ref()?.get(key)?;
+        download(
+            &format!("cdn/{}/img/champion/{id}.png", current_patch()),
+            MAX_BYTES,
+        )
+    })
+}
+
+impl crate::Desk {
+    pub(crate) fn portrait(&self, name: &str, size: f32) -> iced::Element<'static, crate::Msg> {
+        if let Some(icon) = self.images.get(&Asset::champion(name)) {
+            return iced::widget::image(icon.clone())
+                .width(size)
+                .height(size)
+                .into();
+        }
+        iced::widget::container(
+            iced::widget::text(name.chars().take(2).collect::<String>().to_uppercase())
+                .size((size * 0.36).min(16.)),
+        )
+        .center_x(size)
+        .center_y(size)
+        .into()
+    }
+}
 impl Asset {
+    pub fn champion(name: &str) -> Self {
+        Self::Champion(crate::stats::key(name))
+    }
     pub fn rank(a: &crate::Account) -> Option<Self> {
         tier(&a.rank).map(Self::Tier)
     }
@@ -276,6 +328,7 @@ pub fn worker(tx: std::sync::mpsc::Sender<crate::ResultMsg>) -> std::sync::mpsc:
     std::thread::spawn(move || {
         while let Ok(asset) = recv.recv() {
             let bytes = match asset {
+                Asset::Champion(ref key) => champion_icon(key),
                 Asset::Profile(id) => profile(id),
                 Asset::Tier(rank) => emblem(rank),
             };
@@ -325,6 +378,12 @@ mod tests {
         assert!(!valid_patch("16..1"));
     }
 
+    #[test]
+    fn champion_keys_are_normalized_and_reject_paths() {
+        assert!(Asset::champion("Kai’Sa") == Asset::champion("Kaisa"));
+        assert!(Asset::champion("MonkeyKing") == Asset::champion("Wukong"));
+        assert!(champion_icon("../outside").is_none());
+    }
     #[test]
     fn invalid_or_oversized_images_are_rejected() {
         assert!(read_limited(&[0_u8; 100][..], 99).is_none());

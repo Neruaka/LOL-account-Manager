@@ -1,5 +1,6 @@
 //! Blocking Riot requests. Call only from the background worker.
 use crate::model::{Account, Live, Match};
+use crate::stats::{self, Cursor, Mastery, Record};
 use chrono::{DateTime, Utc};
 use reqwest::{blocking::Client, header::HeaderValue, redirect::Policy, StatusCode};
 use serde::{de::DeserializeOwned, Deserialize};
@@ -301,6 +302,8 @@ struct MatchResponse {
 struct MatchInfo {
     queue_id: i32,
     game_duration: i64,
+    game_version: Option<String>,
+    game_start_timestamp: Option<i64>,
     game_end_timestamp: Option<i64>,
     participants: Vec<Performance>,
 }
@@ -317,7 +320,29 @@ struct Performance {
 }
 
 impl MatchInfo {
+    fn patch(&self) -> Option<(i32, i32)> {
+        let mut parts = self.game_version.as_deref()?.split('.');
+        Some((parts.next()?.parse().ok()?, parts.next()?.parse().ok()?))
+    }
+
+    fn season(&self) -> Option<i32> {
+        let (major, _) = self.patch()?;
+        (11..=99).contains(&major).then_some(2010 + major)
+    }
+
     fn for_player(self, id: String, puuid: &str) -> Option<Match> {
+        // Match v5 changed duration units in 11.20. Older payloads may
+        // also omit the end timestamp.
+        let seconds = if self.patch().is_some_and(|version| version < (11, 20)) {
+            self.game_duration / 1_000
+        } else {
+            self.game_duration
+        }
+        .max(0);
+        let end = self.game_end_timestamp.or_else(|| {
+            self.game_start_timestamp?
+                .checked_add(seconds.checked_mul(1_000)?)
+        });
         let p = self.participants.into_iter().find(|p| p.puuid == puuid)?;
         Some(Match {
             id,
@@ -327,14 +352,51 @@ impl MatchInfo {
             kills: p.kills,
             deaths: p.deaths,
             assists: p.assists,
-            seconds: self.game_duration,
-            ended: self
-                .game_end_timestamp
+            seconds,
+            ended: end
                 .and_then(DateTime::<Utc>::from_timestamp_millis)
                 .map(|t| t.to_rfc3339())
                 .unwrap_or_default(),
         })
     }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct MasteryEntry {
+    champion_id: i32,
+    champion_level: u32,
+    champion_points: u64,
+}
+
+fn collect_masteries(record: &mut Record, entries: Vec<MasteryEntry>, names: &Champions) {
+    for entry in entries {
+        if let Some(name) = names.get(&entry.champion_id) {
+            record.masteries.insert(
+                stats::key(name),
+                Mastery {
+                    level: entry.champion_level,
+                    points: entry.champion_points,
+                },
+            );
+        }
+    }
+}
+
+fn detail(api: &Api, id: &str, puuid: &str, delta: &mut Record) -> Result<Option<Match>, String> {
+    let response = api.get::<MatchResponse>(
+        api.routes.regional,
+        &format!("lol/match/v5/matches/{}", encode(id)),
+    )?;
+    let Some(response) = response else {
+        return Ok(None);
+    };
+    let season = response.info.season();
+    let game = response.info.for_player(id.into(), puuid);
+    if let Some(game) = game.as_ref() {
+        delta.capture_one(game, season);
+    }
+    Ok(game)
 }
 
 fn history(
@@ -409,15 +471,23 @@ pub fn sync(key: &str, account: &Account) -> Result<Account, String> {
     } else {
         &[]
     };
+    let mut record = Record::default();
     let matches = history(previous, ids, |id| {
-        let detail =
-            api.get::<MatchResponse>(regional, &format!("lol/match/v5/matches/{}", encode(id)))?;
-        Ok(detail.and_then(|m| m.info.for_player(id.into(), &who.puuid)))
+        detail(&api, id, &who.puuid, &mut record)
     })?;
+    // Mastery is optional. A missing endpoint or catalogue must not discard
+    // a successful rank/history sync or erase the last available snapshot.
+    if let Ok(Some(entries)) = api.get::<Vec<MasteryEntry>>(
+        &api.routes.platform,
+        &format!("lol/champion-mastery/v4/champion-masteries/by-puuid/{puuid}"),
+    ) {
+        collect_masteries(&mut record, entries, &champions(api.client));
+    }
     Ok(Account {
         rank,
         lp,
         matches,
+        record,
         icon_id: summoner.profile_icon_id.or_else(|| {
             if account.puuid == who.puuid {
                 account.icon_id
@@ -428,6 +498,86 @@ pub fn sync(key: &str, account: &Account) -> Result<Account, String> {
         puuid: who.puuid,
         last_sync: Utc::now().to_rfc3339(),
         ..account.clone()
+    })
+}
+
+const ID_PAGE: usize = 100;
+const DETAIL_BATCH: usize = 20;
+
+// Advance by the number of IDs consumed, including duplicates. Keep the
+// original through date so games played later cannot shift page boundaries.
+fn older_page(
+    known: &Record,
+    mut cursor: Cursor,
+    mut list: impl FnMut(Cursor) -> Result<Vec<String>, String>,
+    mut fetch: impl FnMut(&str, &mut Record) -> Result<(), String>,
+) -> Result<Record, String> {
+    let mut delta = Record::default();
+    let mut seen = std::collections::HashSet::new();
+    // Bound the number of list requests even if the entire local history
+    // has already been imported and contains thousands of entries.
+    for _ in 0..2 {
+        if cursor.done || seen.len() == DETAIL_BATCH {
+            break;
+        }
+        let ids = list(cursor)?;
+        let count = ids.len();
+        let mut consumed = 0;
+        for id in ids {
+            if seen.len() == DETAIL_BATCH {
+                break;
+            }
+            consumed += 1;
+            if !id.trim().is_empty() && !known.known_game(&id) && seen.insert(id.clone()) {
+                fetch(&id, &mut delta)?;
+            }
+        }
+        cursor.offset = cursor
+            .offset
+            .checked_add(consumed)
+            .ok_or("Match history unavailable.")?;
+        cursor.done = consumed == count && count < ID_PAGE;
+    }
+    delta.cursor = Some(cursor);
+    Ok(delta)
+}
+
+pub fn older(key: &str, account: &Account) -> Result<Account, String> {
+    if account.puuid.is_empty() {
+        return Err("Match history unavailable.".into());
+    }
+    let api = Api::queued(key, &account.region)?;
+    let puuid = encode(&account.puuid);
+    let cursor = account.record.cursor.unwrap_or(Cursor {
+        through: Utc::now().timestamp(),
+        offset: 0,
+        done: false,
+    });
+    let record = older_page(
+        &account.record,
+        cursor,
+        |c| {
+            api.get::<Vec<String>>(
+                api.routes.regional,
+                &format!(
+                    "lol/match/v5/matches/by-puuid/{puuid}/ids?start={}&count={ID_PAGE}&endTime={}",
+                    c.offset, c.through
+                ),
+            )?
+            .ok_or_else(|| "Match history unavailable.".into())
+        },
+        |id, delta| detail(&api, id, &account.puuid, delta).map(|_| ()),
+    )?;
+    // Only the delta is applied by the UI. Neither the recent cache nor
+    // rank/LP and the latest successful sync timestamp should change.
+    Ok(Account {
+        id: account.id.clone(),
+        region: account.region.clone(),
+        name: account.name.clone(),
+        tag: account.tag.clone(),
+        puuid: account.puuid.clone(),
+        record,
+        ..Default::default()
     })
 }
 
@@ -538,6 +688,119 @@ pub fn live(key: &str, account: &Account) -> Result<Option<Live>, String> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn previous_pages_anchor_offsets_and_merge_into_the_archive() {
+        let mut record = Record::default();
+        record.observe("Soraka");
+        for id in 0..100 {
+            record.capture(&[Match {
+                id: id.to_string(),
+                champion: "Vi".into(),
+                ..Default::default()
+            }]);
+        }
+        let cursor = Cursor {
+            through: 17,
+            offset: 0,
+            done: false,
+        };
+        let list = |c: Cursor| {
+            assert_eq!(c.through, 17);
+            Ok((c.offset..125)
+                .take(100)
+                .map(|id| id.to_string())
+                .collect::<Vec<_>>())
+        };
+        let fetch = |id: &str, delta: &mut Record| {
+            assert!(id.parse::<usize>().unwrap() >= 100);
+            delta.capture(&[Match {
+                id: id.into(),
+                champion: "Evelynn".into(),
+                win: true,
+                ..Default::default()
+            }]);
+            Ok(())
+        };
+        let first = older_page(&record, cursor, list, fetch).unwrap();
+        assert_eq!(first.totals(), (20, 20));
+        assert_eq!(first.cursor.unwrap().offset, 120);
+        assert!(!first.exhausted());
+        record.merge_sync(first);
+        let mut record: Record =
+            serde_json::from_slice(&serde_json::to_vec(&record).unwrap()).unwrap();
+        let second = older_page(&record, record.cursor.unwrap(), list, fetch).unwrap();
+        record.merge_sync(second);
+        assert_eq!(record.totals(), (25, 125));
+        assert!(record.exhausted());
+        assert!(record.exact("Soraka") && record.exact("Vi") && record.exact("Evelynn"));
+    }
+
+    #[test]
+    fn older_failure_does_not_consume_a_page_or_retry_the_same_id_twice() {
+        let cursor = Cursor {
+            through: 50,
+            offset: 20,
+            done: false,
+        };
+        let mut record = Record::default();
+        record.cursor = Some(cursor);
+        let mut count = 0;
+        let result = older_page(
+            &record,
+            cursor,
+            |_| Ok(vec!["A".into(), "A".into(), "B".into()]),
+            |id, _| {
+                count += 1;
+                if id == "B" {
+                    Err("offline".into())
+                } else {
+                    Ok(())
+                }
+            },
+        );
+        assert!(result.is_err());
+        assert_eq!(count, 2);
+        assert_eq!(record.cursor.unwrap().offset, 20);
+    }
+
+    #[test]
+    fn mastery_is_a_separate_snapshot_and_does_not_create_matches() {
+        let mut record = Record::default();
+        let entries = serde_json::from_value(json!([
+            {"championId":28,"championLevel":15,"championPoints":324800},
+            {"championId":999,"championLevel":2,"championPoints":4000}
+        ]))
+        .unwrap();
+        collect_masteries(
+            &mut record,
+            entries,
+            &Champions::from([(28, "Evelynn".into())]),
+        );
+        record.merge_sync(Record::default());
+        let m = record.mastery("EVELYNN").unwrap();
+        assert_eq!((m.level, m.points), (15, 324800));
+        assert_eq!(record.masteries.len(), 1);
+        assert_eq!(record.totals(), (0, 0));
+    }
+
+    #[test]
+    fn timeline_uses_match_patch_and_duration_units() {
+        for (patch, duration, year) in [
+            ("11.19.123", 1200000, 2021),
+            ("11.20.123", 1200, 2021),
+            ("16.24.456", 1200, 2026),
+        ] {
+            let info:MatchInfo=serde_json::from_value(json!({
+                "gameVersion":patch,"gameStartTimestamp":1000,"gameDuration":duration,"queueId":450,
+                "participants":[{"puuid":"me","championName":"Ahri","kills":2,"deaths":0,"assists":4,"win":true}]
+            })).unwrap();
+            assert_eq!(info.season(), Some(year));
+            let m = info.for_player("test".into(), "me").unwrap();
+            assert_eq!(m.seconds, 1200);
+            assert_eq!(m.ended, "1970-01-01T00:20:01+00:00");
+        }
+    }
 
     #[test]
     fn profile_icon_is_read_from_the_summoner_response() {
