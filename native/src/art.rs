@@ -10,6 +10,9 @@ use std::{
 };
 
 const CDN: &str = "https://ddragon.leagueoflegends.com";
+// The official ZIP includes additional large artwork. The 2026-12 archive
+// is 64,478,096 bytes. Keep individual file and decoded image limits separate.
+const MAX_ARCHIVE: usize = 96 * 1024 * 1024;
 const MAX_BYTES: usize = 2 * 1024 * 1024;
 const MAX_SIDE: u32 = 1024;
 const CACHE_TTL: Duration = Duration::from_secs(30 * 24 * 3600);
@@ -26,8 +29,20 @@ static CLIENT: LazyLock<Option<Client>> = LazyLock::new(|| {
 
 fn read_limited(reader: impl Read, max: usize) -> Option<Vec<u8>> {
     let mut bytes = Vec::new();
-    reader.take(max as u64 + 1).read_to_end(&mut bytes).ok()?;
-    (bytes.len() <= max).then_some(bytes)
+    // A fixed buffer avoids a large allocation spike when checking the final byte.
+    let mut reader = reader.take(max as u64 + 1);
+    let mut chunk = [0u8; 16384];
+    loop {
+        let n = reader.read(&mut chunk).ok()?;
+        if n == 0 {
+            break;
+        }
+        if n > max - bytes.len() {
+            return None;
+        }
+        bytes.extend_from_slice(&chunk[..n]);
+    }
+    Some(bytes)
 }
 
 fn download(path: &str, max: usize) -> Option<Vec<u8>> {
@@ -101,16 +116,21 @@ fn cached(name: &str, fetch: impl FnOnce() -> Option<Vec<u8>>) -> Option<Vec<u8>
         return stale;
     };
     if let Some(path) = path {
-        let temp = path.with_extension(format!("{}.tmp", uuid::Uuid::new_v4()));
-        if fs::create_dir_all(path.parent()?).is_ok()
-            && fs::write(&temp, &bytes)
-                .and_then(|_| fs::rename(&temp, &path))
-                .is_err()
-        {
-            let _ = fs::remove_file(temp);
-        }
+        save_png(&path, &bytes);
     }
     Some(bytes)
+}
+
+fn save_png(path: &Path, bytes: &[u8]) {
+    let Some(parent) = path.parent() else { return };
+    let temp = path.with_extension(format!("{}.tmp", uuid::Uuid::new_v4()));
+    if fs::create_dir_all(parent).is_ok()
+        && fs::write(&temp, bytes)
+            .and_then(|_| fs::rename(&temp, path))
+            .is_err()
+    {
+        let _ = fs::remove_file(temp);
+    }
 }
 
 /// Public profile icon IDs come from the Summoner v4 response.
@@ -141,6 +161,11 @@ fn tier(rank: &str) -> Option<&'static str> {
     .find(|tier| tier.eq_ignore_ascii_case(name))
 }
 
+fn emblem_tier(stem: &str) -> Option<&'static str> {
+    let name = stem.strip_prefix("Rank=")?;
+    tier(name).filter(|tier| tier.eq_ignore_ascii_case(name))
+}
+
 // Read only bounded PNG entries in memory, never extract file paths to disk.
 // Riot publishes the League tier artwork as a single archive.
 fn league_emblems() -> std::collections::HashMap<&'static str, Vec<u8>> {
@@ -148,8 +173,8 @@ fn league_emblems() -> std::collections::HashMap<&'static str, Vec<u8>> {
     let mut icons = std::collections::HashMap::new();
     let Some(bytes) = get(
         "https://static.developer.riotgames.com/docs/lol/ranked-emblems-latest.zip",
-        32 * 1024 * 1024,
-        25,
+        MAX_ARCHIVE,
+        60,
     ) else {
         return icons;
     };
@@ -173,10 +198,8 @@ fn league_emblems() -> std::collections::HashMap<&'static str, Vec<u8>> {
         let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
             continue;
         };
-        let Some(rank) = stem
-            .split(|c: char| !c.is_ascii_alphabetic())
-            .find_map(tier)
-        else {
+        // Do not mistake Tier Wings/Gold.png for the actual Rank=Gold.png.
+        let Some(rank) = emblem_tier(stem) else {
             continue;
         };
         if icons.contains_key(rank) {
@@ -203,7 +226,23 @@ fn league_emblems() -> std::collections::HashMap<&'static str, Vec<u8>> {
             .write_to(&mut png, image::ImageOutputFormat::Png)
             .is_ok()
         {
-            icons.insert(rank, png.into_inner());
+            let bytes = png.into_inner();
+            if !plausible_png(&bytes) {
+                continue;
+            }
+            // One successful archive fetch supplies all ten ranks on subsequent launches.
+            if let Some(dir) = std::env::var_os("LOCALAPPDATA")
+                .map(PathBuf::from)
+                .filter(|p| p.is_absolute())
+            {
+                save_png(
+                    &dir.join("LeagueDesk")
+                        .join("art")
+                        .join(format!("league-{rank}.png")),
+                    &bytes,
+                );
+            }
+            icons.insert(rank, bytes);
         }
     }
     icons
@@ -263,6 +302,17 @@ pub fn worker(tx: std::sync::mpsc::Sender<crate::ResultMsg>) -> std::sync::mpsc:
 mod tests {
     use super::*;
 
+    #[test]
+    fn league_archive_allows_large_download_but_only_rank_artwork() {
+        assert!(MAX_ARCHIVE >= 64_478_096);
+        assert!(MAX_ARCHIVE <= 96 * 1024 * 1024);
+        assert_eq!(emblem_tier("Rank=Grandmaster"), Some("Grandmaster"));
+        assert_eq!(emblem_tier("Rank=Gold"), Some("Gold"));
+        assert_eq!(emblem_tier("Gold"), None);
+        assert_eq!(emblem_tier("Rank=Gold Wings"), None);
+        assert_eq!(read_limited(&[1, 2, 3][..], 3), Some(vec![1, 2, 3]));
+        assert!(read_limited(&[1, 2, 3][..], 2).is_none());
+    }
     #[test]
     fn only_known_tiers_and_numeric_patches_are_used() {
         assert_eq!(tier("Diamond II"), Some("Diamond"));

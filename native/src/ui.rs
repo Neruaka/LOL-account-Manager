@@ -444,7 +444,12 @@ impl Desk {
         };
         let menu = column![
             brand(),
-            label("LEAGUE OF LEGENDS     /     0.6", 10, SOFT, true),
+            label(
+                concat!("LEAGUE OF LEGENDS     /     ", env!("CARGO_PKG_VERSION")),
+                10,
+                SOFT,
+                true
+            ),
             vertical_space().height(13),
             button(
                 row![
@@ -502,7 +507,7 @@ impl Desk {
             .align_y(Center),
             label(
                 self.l(
-                    "Fermer garde l’application en arrière-plan",
+                    "Après fermeture, l’application reste active.",
                     "Closing keeps League Desk in the tray"
                 ),
                 11,

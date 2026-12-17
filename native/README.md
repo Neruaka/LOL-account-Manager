@@ -1,8 +1,14 @@
-# League Desk 0.6.0 for Windows
+# League Desk 0.6.1 for Windows
 
 [Guide en français](README.fr.md)
 
 League Desk is a local profile manager built with Rust, Iced and SQLite. You can pick a League profile before opening Riot Client, keep track of recent games and see live status in an always-on-top companion. You can use the picker without an API key or saved login details.
+
+## Preview
+
+[Windows releases](https://github.com/Neruaka/LOL-account-Manager/releases) · [Picker](images/picker-art.png) · [Customization](images/edit.png) · [Settings](images/settings.png)
+
+![Dashboard with fictional profiles and match results](images/art-en.png)
 
 ## Start here
 
@@ -20,7 +26,9 @@ League Desk is a local profile manager built with Rust, Iced and SQLite. You can
 - After launch or sync, a background worker can fetch [Riot Data Dragon profile icons and League emblems](https://developer.riotgames.com/docs/lol#data-dragon) over HTTPS. The public image requests use a patch, numeric icon ID or the common [rank archive](https://static.developer.riotgames.com/docs/lol/ranked-emblems-latest.zip). No API key, password or Riot ID is sent with them. Only bounded PNG files are read from the archive, in memory.
 - Public images are cached separately from the vault under `%LOCALAPPDATA%\LeagueDesk\art`. Images older than 30 days are refreshed on the next load when possible. Deleting a profile does not remove shared images. Quit the app before clearing this folder. If a download fails, the app can use previously cached images, initials or a generic badge. Restart to retry.
 
-Version 0.6 includes the changes from 0.5. Both are compile-only previews. No tests, app launches, CDN checks or Riot sessions were run as part of acceptance.
+**Patch 0.6.1** increases the download limit for the rank archive from 32 to 96 MiB. Only rank images are selected. All ten thumbnails are cached on the first successful load. Individual file limits are unchanged. Visual checks use synthetic profiles and the native renderer. Live client sign-in remains unverified.
+
+![Example match history](images/details-art.png)
 
 ## Desktop shortcut and switching in 0.5
 

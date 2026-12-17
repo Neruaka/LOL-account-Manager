@@ -1,6 +1,14 @@
-# League Desk 0.6.0 pour Windows
+# League Desk 0.6.1 pour Windows
 
 [Guide technique en anglais](README.md)
+
+## Aperçu
+
+[Versions Windows](https://github.com/Neruaka/LOL-account-Manager/releases) · [Sélecteur](images/picker-art.png) · [Personnalisation](images/edit.png) · [Paramètres](images/settings.png)
+
+![Tableau de bord avec quatre profils fictifs](images/art.png)
+
+Les profils, rangs et résultats illustrés sont fictifs.
 
 ## Choisir un compte
 
@@ -17,7 +25,9 @@
 - Au démarrage et après la synchronisation, les [images publiques de Riot](https://developer.riotgames.com/docs/lol#data-dragon) peuvent être téléchargées en arrière-plan, sans clé API ni identifiants de connexion. Les emblèmes proviennent de [l’archive officielle de League](https://static.developer.riotgames.com/docs/lol/ranked-emblems-latest.zip). Les images sont conservées hors du coffre, dans `%LOCALAPPDATA%\LeagueDesk\art`. Après 30 jours, le gestionnaire tente de les renouveler au prochain chargement. Supprimer un profil conserve ces images partagées. Tu peux vider ce dossier après avoir quitté l’application.
 - Sans réseau, le gestionnaire affiche les images disponibles, les initiales ou un symbole générique. Redémarre pour relancer un téléchargement qui a échoué.
 
-**La 0.6 inclut la 0.5.** Ces deux préversions ont été compilées sans lancer de tests, le gestionnaire ou le client Riot. L’affichage, la récupération des images et la connexion réelle restent à confirmer.
+**Correctif 0.6.1** — La limite de téléchargement de l’archive des rangs passe de 32 à 96 Mio. Seules les images de rang sont retenues et les dix emblèmes réduits sont mis en cache dès le premier chargement. Les limites de taille des fichiers individuels restent en place. Les essais visuels utilisent des profils fictifs et le moteur de rendu de l’application. La connexion à Riot reste à confirmer sur un PC équipé du client.
+
+![Historique de parties fictives](images/details-art.png)
 
 ## Raccourci et changement de compte en 0.5
 

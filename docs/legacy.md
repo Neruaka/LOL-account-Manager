@@ -6,6 +6,11 @@ The original Windows application uses [React and TypeScript](../src/), [Tauri v2
 
 ## Move to League Desk
 
+[Get the native build](https://github.com/Neruaka/LOL-account-Manager/releases). The dashboard below is the new application. French is the default language. Choose **EN** at the bottom left for the English labels in this guide.
+
+![Empty League Desk dashboard before migration](../native/images/empty.png)
+
+
 1. Close LoL Account Manager to finish any writes to its database.
 2. Open League Desk under the same Windows account. On an empty dashboard, choose **Import previous accounts** and review the confirmation. The option appears when the old database is detected.
 3. Check your accounts and match histories in League Desk. Review the API key and live tracking options in **Settings**.

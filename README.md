@@ -1,10 +1,18 @@
 # League Desk · LoL Account Manager
 
-A Windows desktop manager for your own League of Legends profiles. This branch contains the native Rust preview **0.6.0** alongside the original Tauri application. Both use local storage and have separate databases.
+A Windows desktop manager for your own League of Legends profiles. This repository contains the native Rust preview **0.6.1** alongside the original Tauri application. Both use local storage and have separate databases.
 
 [Guide en français](native/README.fr.md) · [Native application guide](native/README.md) · [Original app and migration](docs/legacy.md)
 
-## Run the Rust version
+## Windows x64
+
+[Download a GitHub Release](https://github.com/Neruaka/LOL-account-Manager/releases) and extract the ZIP before launching **league-desk.exe**. The portable builds are unsigned. The screenshots use fictional profiles and match results.
+
+![League Desk dashboard with four profiles and official rank artwork](native/images/art.png)
+
+[Picker](native/images/picker-art.png) · [Match history](native/images/details-art.png) · [Card colors](native/images/edit.png) · [Settings](native/images/settings.png)
+
+## Build from source
 
 Install stable Rust for Windows x64 with the Visual Studio C++ Build Tools and Windows SDK or a compatible MinGW-w64 toolchain. From the repository root, run the following in PowerShell.
 
@@ -21,13 +29,13 @@ The app opens in French. Select **EN** at the bottom of the sidebar for the Engl
 
 The dashboard uses two-column cards, customizable colors, a recent-results strip and animated page transitions. Switch languages with **FR** or **EN**. The choice persists for the dashboard, picker, live companion and tray. Riot profile icons and League rank emblems load in the background when available. Initials and text remain available offline. See [visuals and caching](native/README.md#dashboard-and-artwork) for sources and storage.
 
-Both versions were compiled for Windows x64 without running tests, launching the app or connecting to a Riot account. The interface, CDN downloads and real sign-in flow remain unverified.
+Version 0.6.1 fixes the official rank archive download and caches all ten emblems. All 43 local tests passed. The native renderer was checked at 100% and 125% with fictional profiles, including cached and online artwork. Live authentication remains unverified.
 
 ## Version 0.5
 
 Create a personal desktop shortcut from **Settings**. When League is open and a profile switch or autofill is requested, the picker holds the selection for 90 seconds while you sign out and close League. Click **Continue** to resume. The form timeout is adjustable from 10 to 60 seconds.
 
-## What version 0.6.0 automates
+## What version 0.6.1 automates
 
 | Feature | Behavior |
 | --- | --- |
