@@ -8,6 +8,7 @@ pub struct Data {
     pub region: String,
     pub client_path: String,
     pub watch: bool,
+    pub auto_sync: bool,
     pub companion: bool,
     pub poll_seconds: u64,
     pub last_id: String,
@@ -37,6 +38,7 @@ pub struct Account {
     pub rank: String,
     pub lp: i32,
     pub last_sync: String,
+    pub last_played: String,
     pub matches: Vec<Match>,
     pub record: crate::stats::Record,
 }

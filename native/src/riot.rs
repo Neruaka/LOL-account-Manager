@@ -5,7 +5,10 @@ use reqwest::{blocking::Client, header::HeaderValue, redirect::Policy, StatusCod
 use serde::{de::DeserializeOwned, Deserialize};
 use std::{
     collections::{HashMap, VecDeque},
-    sync::{LazyLock, Mutex},
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        LazyLock, Mutex,
+    },
     time::{Duration, Instant},
 };
 use urlencoding::encode;
@@ -39,6 +42,16 @@ struct Limit {
 }
 
 impl Limit {
+    fn blocked_for(&self, now: Instant) -> Duration {
+        let server = self.pause.unwrap_or(now);
+        let local = if self.calls.len() >= 100 {
+            self.calls[0] + Duration::from_secs(120)
+        } else {
+            now
+        };
+        server.max(local).saturating_duration_since(now)
+    }
+
     fn reserve(&mut self, now: Instant) -> Result<Duration, String> {
         if let Some(until) = self.pause.filter(|until| *until > now) {
             return Err(cooldown(until - now));
@@ -73,6 +86,18 @@ fn cooldown(delay: Duration) -> String {
 }
 
 static LIMIT: LazyLock<Mutex<Limit>> = LazyLock::new(Default::default);
+static GENERATION: AtomicU64 = AtomicU64::new(0);
+
+pub fn cancel_sync() {
+    GENERATION.fetch_add(1, Ordering::SeqCst);
+}
+
+pub fn sync_wait() -> u64 {
+    LIMIT
+        .lock()
+        .map(|limit| limit.blocked_for(Instant::now()).as_secs_f64().ceil() as u64)
+        .unwrap_or_default()
+}
 static HTTP: LazyLock<Result<Client, String>> = LazyLock::new(|| {
     Client::builder()
         .https_only(true)
@@ -84,6 +109,7 @@ static HTTP: LazyLock<Result<Client, String>> = LazyLock::new(|| {
 });
 
 struct Api {
+    generation: Option<u64>,
     key: HeaderValue,
     routes: Routes,
     client: &'static Client,
@@ -98,18 +124,54 @@ impl Api {
             HeaderValue::from_str(key.trim()).map_err(|_| "Invalid Riot API key format.")?;
         key.set_sensitive(true);
         Ok(Self {
+            generation: None,
             key,
             routes: Routes::new(region)?,
             client: HTTP.as_ref().map_err(Clone::clone)?,
         })
     }
 
+    fn queued(key: &str, region: &str) -> Result<Self, String> {
+        let mut api = Self::new(key, region)?;
+        api.generation = Some(GENERATION.load(Ordering::SeqCst));
+        Ok(api)
+    }
+
     fn get<T: DeserializeOwned>(&self, host: &str, path: &str) -> Result<Option<T>, String> {
+        // Wait inside the background worker and retry just the interrupted
+        // request. Live roster and key checks still return immediately on 429.
+        for retry in 0..=3 {
+            let result = self.request(host, path);
+            if retry == 3
+                || self.generation.is_none()
+                || !result
+                    .as_ref()
+                    .is_err_and(|e| e.starts_with("Riot request limit reached."))
+            {
+                return result;
+            }
+        }
+        unreachable!()
+    }
+
+    fn request<T: DeserializeOwned>(&self, host: &str, path: &str) -> Result<Option<T>, String> {
         loop {
-            let delay = LIMIT
-                .lock()
-                .map_err(|_| "Rate limiter unavailable.")?
-                .reserve(Instant::now())?;
+            if self
+                .generation
+                .is_some_and(|g| g != GENERATION.load(Ordering::SeqCst))
+            {
+                return Err("Sync cancelled.".into());
+            }
+            let delay = {
+                let mut limit = LIMIT.lock().map_err(|_| "Rate limiter unavailable.")?;
+                let now = Instant::now();
+                let wait = limit.blocked_for(now);
+                if self.generation.is_some() && !wait.is_zero() {
+                    wait.min(Duration::from_secs(1))
+                } else {
+                    limit.reserve(now)?
+                }
+            };
             if delay.is_zero() {
                 break;
             }
@@ -314,7 +376,7 @@ pub fn sync(key: &str, account: &Account) -> Result<Account, String> {
     struct Identity {
         puuid: String,
     }
-    let api = Api::new(key, &account.region)?;
+    let api = Api::queued(key, &account.region)?;
     let regional = api.routes.regional;
     let who = api
         .get::<Identity>(
@@ -522,6 +584,25 @@ mod tests {
         );
     }
 
+    #[test]
+    fn queued_requests_wait_for_both_windows_and_stop_after_key_change() {
+        let now = Instant::now();
+        let limit = Limit {
+            calls: VecDeque::from(vec![now; 100]),
+            pause: Some(now + Duration::from_secs(30)),
+        };
+        assert_eq!(limit.blocked_for(now), Duration::from_secs(120));
+        assert_eq!(
+            limit.blocked_for(now + Duration::from_secs(120)),
+            Duration::ZERO
+        );
+        let mut api = Api::queued("fixture", "EUW1").unwrap();
+        api.generation = Some(u64::MAX);
+        assert_eq!(
+            api.get::<String>("euw1", "unused").unwrap_err(),
+            "Sync cancelled."
+        );
+    }
     #[test]
     fn solo_queue_is_distinct_from_flex() {
         let entries = serde_json::from_value(json!([

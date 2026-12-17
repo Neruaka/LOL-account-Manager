@@ -1,10 +1,10 @@
-# League Desk 0.7.0 pour Windows
+# League Desk 0.7.1 pour Windows
 
 [Guide technique en anglais](README.md)
 
 ## Aperçu
 
-[Télécharger pour Windows x64](https://github.com/Neruaka/LOL-account-Manager/releases/download/v0.7.0/LeagueDesk-0.7.0-Windows-x64.zip) · [Notes de version](https://github.com/Neruaka/LOL-account-Manager/releases/tag/v0.7.0) · [Sélecteur](images/picker-art.png) · [Personnalisation](images/edit.png) · [Paramètres](images/settings.png)
+[Télécharger pour Windows x64](https://github.com/Neruaka/LOL-account-Manager/releases/download/v0.7.1/LeagueDesk-0.7.1-Windows-x64.zip) · [Notes de version](https://github.com/Neruaka/LOL-account-Manager/releases/tag/v0.7.1) · [Sélecteur](images/picker-art.png) · [Personnalisation](images/edit.png) · [Paramètres](images/settings.png)
 
 ![Tableau de bord avec quatre profils fictifs](images/art.png)
 
@@ -13,7 +13,7 @@ Les profils, rangs et résultats illustrés sont fictifs.
 ## Mise à jour
 
 1. Si tu utilises déjà League Desk, choisis **Quitter** dans la zone de notification. Copie `%LOCALAPPDATA%\LeagueDesk\vault.sqlite` dans un dossier privé avant la mise à jour.
-2. Extrais les deux exécutables dans un nouveau dossier et lance **league-desk.exe** avec le même compte Windows. Le coffre de la 0.6 ou de la préversion 0.7 est repris automatiquement. L’import concerne uniquement l’ancienne application Tauri.
+2. Extrais les deux exécutables dans un nouveau dossier et lance **league-desk.exe** avec le même compte Windows. Le coffre de la version précédente est repris automatiquement. L’import concerne uniquement l’ancienne application Tauri.
 3. Vérifie tes profils et ouvre **Statistiques**. Les historiques existants alimentent les compteurs. Une ancienne version peut effacer les nouveaux cumuls si elle réenregistre le coffre.
 
 ## Choisir un compte
@@ -22,6 +22,18 @@ Les profils, rangs et résultats illustrés sont fictifs.
 2. Pour récupérer tes anciens comptes, utilise **Importer mes anciens comptes** avant d’ajouter un profil. Sinon, clique sur **Ajouter un compte** et indique séparément le nom de jeu, le tag et le serveur. Les identifiants de connexion et la clé API sont facultatifs.
 3. Lance **Play League.exe** et choisis un profil à la souris ou avec les touches **1 à 9**. Le raccourci de l’application permet de choisir avant le lancement. Si tu ouvres League directement, la détection peut intervenir après la connexion.
 4. Si le client est introuvable, ouvre **Paramètres** et renseigne le chemin complet vers `RiotClientServices.exe`. Le bouton **Quitter** ferme complètement le gestionnaire. La croix laisse l’application active dans la zone de notification.
+
+## Synchronisation et tri
+
+Dans **Comptes**, clique sur **Tout synchroniser**. Tous les profils rejoignent la file, même si la recherche en masque certains. Chaque compte est traité à son tour. Une nouvelle demande pour un profil déjà en attente ne crée pas de doublon. Le compteur affiche les profils restants et, si Riot impose une pause, le délai de reprise. La carte affiche la dernière synchronisation réussie. Quitter complètement l’application interrompt la file.
+
+![Synchronisation des comptes par rang](images/batch.png)
+
+- **Favoris** reprend l’ordre habituel. **Rang** classe par division Solo/Duo puis PL. **Taux de victoire** utilise toutes les parties enregistrées du compte. **Région** regroupe les serveurs et **Récents** utilise les lancements enregistrés sur ce PC. Ces tris ne modifient pas les raccourcis du sélecteur.
+- Dans **Paramètres**, coche **Synchroniser tous les comptes au démarrage de League Desk** et enregistre pour automatiser la première passe avec ta clé Riot. L’option est désactivée par défaut.
+- **Vérifier sur GitHub** compare la version locale à la dernière version stable publiée. Ouvre la page proposée si une mise à jour existe. Le téléchargement et l’installation restent manuels. La vérification ne transmet ni identifiants Riot ni clé API à GitHub.
+
+![Paramètres de synchronisation et de mise à jour](images/settings.png)
 
 ## Statistiques et champions
 

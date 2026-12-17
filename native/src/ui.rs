@@ -540,7 +540,15 @@ impl Desk {
     }
     fn status(&self, a: &Account) -> El<'static> {
         if self.syncing.contains(&a.id) {
-            return chip(self.l("Synchro…", "Syncing…"), BLUE, 0x20324D);
+            return chip(
+                if self.active_sync.as_deref() == Some(a.id.as_str()) {
+                    self.l("Synchro…", "Syncing…")
+                } else {
+                    self.l("En attente", "Queued")
+                },
+                BLUE,
+                0x20324D,
+            );
         }
         if self.key_denied && a.live_enabled {
             return chip(self.l("Accès refusé", "No access"), ROSE, 0x3B202D);
@@ -630,6 +638,13 @@ impl Desk {
             results,
             row![
                 action(self.l("Détails", "View"), Msg::Details(id.clone()), 0),
+                horizontal_space(),
+                row![
+                    glyph("\u{E895}", 12, SOFT),
+                    label(self.date(&a.last_sync), 12, SOFT, false)
+                ]
+                .spacing(6)
+                .align_y(Center),
                 horizontal_space(),
                 action(play, Msg::Pick(id.clone()), 1)
             ]
@@ -838,6 +853,65 @@ impl Desk {
         }
         list.into()
     }
+    fn account_tools(&self) -> El<'static> {
+        let mut tools = row![glyph("\u{E8CB}", 16, SOFT)].spacing(6).align_y(Center);
+        for (sort, caption) in [
+            (Sort::Default, self.l("Favoris", "Favorites")),
+            (Sort::Rank, self.l("Rang", "Rank")),
+            (Sort::WinRate, self.l("Taux de victoire", "Win rate")),
+            (Sort::Region, self.l("Région", "Region")),
+            (Sort::Recent, self.l("Récents", "Recent")),
+        ] {
+            let selected = self.sort == sort;
+            tools = tools.push(
+                button(label(caption, 13, if selected { MINT } else { HI }, true))
+                    .padding([8, 10])
+                    .style(style(if selected { 5 } else { 4 }))
+                    .on_press(Msg::Sort(sort)),
+            );
+        }
+        let remaining = self.syncing.len();
+        let sync: El<'static> = if remaining == 0 {
+            button(
+                row![
+                    glyph("\u{E895}", 15, MINT),
+                    h(self.l("Tout synchroniser", "Sync all"), 14)
+                ]
+                .align_y(Center)
+                .spacing(8),
+            )
+            .padding([8, 13])
+            .style(style(0))
+            .on_press(Msg::SyncAll)
+            .into()
+        } else {
+            let wait = riot::sync_wait();
+            let caption = if wait > 0 {
+                format!("{} {wait} s", self.l("Reprise dans", "Resuming in"))
+            } else {
+                self.l("Synchronisation", "Sync in progress").into()
+            };
+            row![
+                label(caption, 13, if wait > 0 { GOLD } else { BLUE }, true),
+                chip(
+                    format!(
+                        "{remaining} {}",
+                        match remaining {
+                            1 => self.l("restant", "left"),
+                            _ => self.l("restants", "left"),
+                        }
+                    ),
+                    BLUE,
+                    0x20324D
+                )
+            ]
+            .spacing(8)
+            .align_y(Center)
+            .into()
+        };
+        tools.push(horizontal_space()).push(sync).into()
+    }
+
     fn home(&self) -> El<'_> {
         let count = self.data.accounts.len();
         let mut head = row![
@@ -865,6 +939,9 @@ impl Desk {
             ));
         }
         let mut list = column![head].spacing(16);
+        if count > 0 {
+            list = list.push(self.account_tools());
+        }
         if self.key_denied {
             list = list.push(tile(
                 row![
@@ -1165,6 +1242,13 @@ impl Desk {
             .spacing(20)
         ]
         .spacing(20);
+        if !a.last_played.is_empty() {
+            summary = summary.push(sub(format!(
+                "{}   ·   {}",
+                self.l("Dernier lancement", "Last launch"),
+                self.date(&a.last_played)
+            )));
+        }
         if !a.username.is_empty() || !a.password.is_empty() {
             summary = summary.push(self.copy_row(a));
         }
@@ -1227,6 +1311,18 @@ impl Desk {
             checkbox(self.l("Ouvrir le portail une fois si Riot refuse la clé enregistrée","Open the portal once when Riot denies the saved key"),p.open_portal).on_toggle(Msg::AutoPortal).size(18).text_size(14),
             sub(self.l("Vérification au démarrage puis toutes les heures. Si la nouvelle clé est refusée, l’ancienne reste enregistrée.","Checks run at startup and hourly. A rejected replacement leaves your saved key unchanged."))
         ].spacing(12);
+        let keys = keys.push(
+            checkbox(
+                self.l(
+                    "Synchroniser tous les comptes au démarrage de League Desk",
+                    "Sync all accounts when League Desk starts",
+                ),
+                p.auto_sync,
+            )
+            .on_toggle(Msg::AutoSync)
+            .size(18)
+            .text_size(14),
+        );
         let path = self
             .detected_path
             .as_deref()
@@ -1304,6 +1400,31 @@ impl Desk {
             .spacing(16)
         ]
         .spacing(14);
+        let update: El<'static> = if self.checking_updates {
+            chip(self.l("Vérification…", "Checking…"), BLUE, 0x20324D)
+        } else if let Some(tag) = &self.available_update {
+            action(
+                format!("{} {tag}", self.l("Voir la version", "View release")),
+                Msg::OpenRelease,
+                5,
+            )
+        } else {
+            action(
+                self.l("Vérifier sur GitHub", "Check GitHub"),
+                Msg::CheckUpdates,
+                0,
+            )
+        };
+        let updates = row![
+            column![
+                h(self.l("Mises à jour", "Updates"), 18),
+                sub(concat!("League Desk   ·   ", env!("CARGO_PKG_VERSION")))
+            ]
+            .spacing(4),
+            horizontal_space(),
+            update,
+        ]
+        .align_y(Center);
         let mut page = column![
             row![
                 h(self.l("Paramètres", "Settings"), 28),
@@ -1312,6 +1433,7 @@ impl Desk {
             ]
             .align_y(Center),
             tile(keys),
+            tile(updates),
             tile(game)
         ]
         .spacing(16);
@@ -1432,7 +1554,7 @@ impl Desk {
                 .push(action(self.l("Choisir un autre profil","Choose another profile"), Msg::BackToPicker, 0))
                 .into();
         }
-        for (i, a) in self.sorted().into_iter().enumerate() {
+        for (i, a) in self.picker_accounts().into_iter().enumerate() {
             let line = row![
                 self.avatar(a),
                 column![

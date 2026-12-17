@@ -12,6 +12,7 @@ mod session;
 mod shortcut;
 mod stats;
 mod store;
+mod sync;
 mod tray;
 mod trusted_client;
 mod ui;
@@ -25,6 +26,7 @@ use std::{
     time::{Duration, Instant},
 };
 use store::Store;
+use sync::Sort;
 use window::Id;
 
 const REGIONS: &[&str] = &[
@@ -81,6 +83,11 @@ enum Msg {
     Favorite(String),
     Details(String),
     ToggleWatch(bool),
+    AutoSync(bool),
+    Sort(Sort),
+    SyncAll,
+    CheckUpdates,
+    OpenRelease,
     AutoPortal(bool),
     Remember(String, bool),
     ToggleLive(bool),
@@ -117,6 +124,7 @@ enum ResultMsg {
     Artwork(art::Asset, Option<iced::widget::image::Handle>),
     Filled(u64, autofill::Outcome),
     Synced(u64, String, Result<Box<Account>, String>),
+    Release(Result<Option<String>, ()>),
     Key(u64, keys::Purpose, String, Result<(), String>),
     Live(u64, String, Result<Option<Live>, String>),
 }
@@ -127,6 +135,7 @@ struct Preferences {
     poll: String,
     timeout: String,
     watch: bool,
+    auto_sync: bool,
     open_portal: bool,
     companion: bool,
 }
@@ -138,6 +147,7 @@ impl From<&Data> for Preferences {
             poll: d.poll_seconds.to_string(),
             timeout: d.sign_in_timeout().to_string(),
             watch: d.watch,
+            auto_sync: d.auto_sync,
             open_portal: d.open_portal,
             companion: d.companion,
         }
@@ -163,6 +173,11 @@ struct Desk {
     tx: Sender<ResultMsg>,
     rx: Receiver<ResultMsg>,
     syncing: HashSet<String>,
+    pending_sync: std::collections::VecDeque<String>,
+    active_sync: Option<String>,
+    sort: Sort,
+    checking_updates: bool,
+    available_update: Option<String>,
     validating: bool,
     key_denied: bool,
     keys: keys::Checks,
@@ -209,6 +224,9 @@ fn start() -> Result<(), String> {
     tray::set_french(!data.english);
     let mut desk = create_desk(store, legacy, data, events);
     desk.load_art();
+    if desk.data.auto_sync && !desk.data.api_key.is_empty() {
+        desk.enqueue_all();
+    }
     let task = desk.open(if play { Win::Picker } else { Win::Main });
     iced::daemon(Desk::title, Desk::update, Desk::view)
         .theme(|_, _| iced::Theme::Dark)
@@ -250,6 +268,11 @@ fn create_desk(
         tx,
         rx,
         syncing: HashSet::new(),
+        pending_sync: Default::default(),
+        active_sync: None,
+        sort: Sort::Default,
+        checking_updates: false,
+        available_update: None,
         validating: false,
         key_denied: false,
         keys: keys::Checks::new(now),
@@ -430,11 +453,6 @@ impl Desk {
     fn account(&self, id: &str) -> Option<&Account> {
         self.data.accounts.iter().find(|a| a.id == id)
     }
-    fn sorted(&self) -> Vec<&Account> {
-        let mut a: Vec<_> = self.data.accounts.iter().collect();
-        a.sort_by_key(|a| (!a.favorite, a.id != self.data.last_id));
-        a
-    }
     fn refresh(&mut self) {
         self.next_poll =
             Instant::now() + Duration::from_secs(self.data.poll_seconds.clamp(15, 300));
@@ -518,6 +536,7 @@ impl Desk {
         }
         while let Ok(msg) = self.rx.try_recv() {
             match msg {
+                ResultMsg::Release(result) => self.finish_update_check(result),
                 ResultMsg::Artwork(asset, handle) => {
                     if self.requested.contains(&asset) {
                         if let Some(image) = handle {
@@ -543,6 +562,7 @@ impl Desk {
                     self.finish_key(ticket, purpose, key, result);
                 }
                 ResultMsg::Synced(generation, id, result) => {
+                    self.active_sync = None;
                     if generation != self.keys.generation {
                         continue;
                     }
@@ -565,7 +585,9 @@ impl Desk {
                                 if self.persist(d) {
                                     self.load_art();
                                     self.notify(format!("{name} synced."), false);
-                                    self.next_poll = now;
+                                    if self.syncing.is_empty() {
+                                        self.next_poll = now;
+                                    }
                                 }
                             }
                             Ok(_) => {}
@@ -618,6 +640,7 @@ impl Desk {
         {
             self.check_key(self.data.api_key.clone(), keys::Purpose::Monitor);
         }
+        self.dispatch_sync();
         if now >= self.next_poll {
             self.refresh();
         }
@@ -672,7 +695,7 @@ impl Desk {
                     }
                     if let Key::Character(ref c) = key {
                         if let Ok(n @ 1..=9) = c.parse::<usize>() {
-                            if let Some(a) = self.sorted().get(n - 1) {
+                            if let Some(a) = self.picker_accounts().get(n - 1) {
                                 return self.update(Msg::Pick(a.id.clone()));
                             }
                         }
@@ -763,6 +786,8 @@ impl Desk {
                 if self.persist(d) {
                     self.load_art();
                     self.resume_sync.remove(&self.selected);
+                    self.syncing.remove(&self.selected);
+                    self.pending_sync.retain(|id| id != &self.selected);
                     self.go(Page::Home);
                     self.invalidate();
                     self.notify("Account removed from this device.", false);
@@ -780,6 +805,11 @@ impl Desk {
                 }
             }
             Msg::ToggleWatch(v) => self.prefs.watch = v,
+            Msg::AutoSync(v) => self.prefs.auto_sync = v,
+            Msg::Sort(order) => self.sort = order,
+            Msg::SyncAll => self.enqueue_all(),
+            Msg::CheckUpdates => self.check_updates(),
+            Msg::OpenRelease => self.open_release(),
             Msg::AutoPortal(v) => self.prefs.open_portal = v,
             Msg::Remember(id, enabled) => {
                 if self.account(&id).is_some() {
@@ -868,6 +898,9 @@ impl Desk {
                 }
                 let mut d = self.data.clone();
                 d.last_id = id.clone();
+                if let Some(a) = d.accounts.iter_mut().find(|a| a.id == id) {
+                    a.last_played = chrono::Utc::now().to_rfc3339();
+                }
                 if !self.persist(d) {
                     return Task::none();
                 }
@@ -911,6 +944,7 @@ impl Desk {
                 d.sign_in_seconds = timeout;
                 d.poll_seconds = poll;
                 d.watch = self.prefs.watch;
+                d.auto_sync = self.prefs.auto_sync;
                 d.companion = self.prefs.companion;
                 d.open_portal = self.prefs.open_portal;
                 d.client_path = self.prefs.path.trim().into();
@@ -968,6 +1002,7 @@ impl Desk {
                     Ok(mut old) => {
                         stats::seed(&mut old.accounts);
                         old.watch = self.data.watch;
+                        old.auto_sync = self.data.auto_sync;
                         old.english = self.data.english;
                         old.sign_in_seconds = self.data.sign_in_seconds;
                         old.client_path = self.data.client_path.clone();
@@ -987,29 +1022,7 @@ impl Desk {
                     Err(e) => self.notify(e, true),
                 }
             }
-            Msg::Sync(id) => {
-                if self.data.api_key.is_empty() {
-                    self.notify("Add a Riot API key in Settings to sync.", true);
-                } else if self.key_denied {
-                    self.resume_sync.insert(id);
-                    self.notify(
-                        "Sync queued. Validate or replace the key in Settings.",
-                        true,
-                    );
-                } else if let Some(mut a) = self.account(&id).cloned() {
-                    if self.syncing.insert(id.clone()) {
-                        a.password = String::new();
-                        a.username = String::new();
-                        let tx = self.tx.clone();
-                        let key = self.data.api_key.clone();
-                        let generation = self.keys.generation;
-                        std::thread::spawn(move || {
-                            let r = riot::sync(&key, &a).map(Box::new);
-                            let _ = tx.send(ResultMsg::Synced(generation, id, r));
-                        });
-                    }
-                }
-            }
+            Msg::Sync(id) => self.enqueue_sync(id),
             Msg::Demo(mode) => self.demo = mode,
             Msg::Refresh => self.refresh(),
         }
@@ -1075,6 +1088,10 @@ fn upsert(d: &mut Data, mut input: Account) -> Result<String, String> {
             input.rank.clear();
             input.lp = 0;
             input.last_sync.clear();
+            input.last_played.clear();
+            if d.last_id == id {
+                d.last_id.clear();
+            }
             input.matches.clear();
         } else {
             input.record = a.record.clone();
@@ -1083,6 +1100,7 @@ fn upsert(d: &mut Data, mut input: Account) -> Result<String, String> {
             input.rank = a.rank.clone();
             input.lp = a.lp;
             input.last_sync = a.last_sync.clone();
+            input.last_played = a.last_played.clone();
             input.matches = a.matches.clone();
         }
         input.favorite = a.favorite;
