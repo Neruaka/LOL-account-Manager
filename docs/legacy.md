@@ -4,11 +4,11 @@ The original Windows application uses [React and TypeScript](../src/), [Tauri v2
 
 **The legacy database stores login usernames, passwords and the Riot API key in plain text.** Anyone with access to the file can read them. Use dummy data during development and keep the database, backups and logs out of Git and support requests.
 
-[League Desk 0.7.1](../native/README.md) · Sync queue [Screenshot](../native/images/batch-en.png)
+[League Desk 0.7.2](../native/README.md) · [Champion statistics](../native/images/eve-en.png) · [Sync queue](../native/images/batch-en.png)
 
 ## Move to League Desk
 
-[Get League Desk 0.7.1](https://github.com/Neruaka/LOL-account-Manager/releases/tag/v0.7.1). The dashboard below is the new application. French is the default language. Choose **EN** at the bottom left for the English labels in this guide.
+[Get League Desk 0.7.2](https://github.com/Neruaka/LOL-account-Manager/releases/tag/v0.7.2). The dashboard below is the new application. French is the default language. Choose **EN** at the bottom left for the English labels in this guide.
 
 Already using League Desk 0.6 or later? Follow the [native upgrade steps](../native/README.md#upgrading). Skip the import below.
 
@@ -20,6 +20,8 @@ Already using League Desk 0.6 or later? Follow the [native upgrade steps](../nat
 3. Check your accounts and match histories in League Desk. Review the API key and live tracking options in **Settings**.
 4. Quit and reopen League Desk to verify that the imported data was saved.
 5. Check [Statistics](../native/images/stats-en.png) and [Champions](../native/images/champions-en.png). Imported matches contribute to both pages. Sync each account to fetch recent results.
+
+After syncing an imported profile, choose **View → Load earlier games** to fill gaps in its local history. Legacy games without a patch use their UTC completion year for season filters.
 
 | Windows file | Purpose |
 | --- | --- |

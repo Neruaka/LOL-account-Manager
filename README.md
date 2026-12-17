@@ -1,12 +1,12 @@
 # League Desk · LoL Account Manager
 
-A Windows desktop manager for your own League of Legends profiles. This repository contains the native Rust application **0.7.1** alongside the original Tauri application. Both use local storage and have separate databases.
+A Windows desktop manager for your own League of Legends profiles. This repository contains the native Rust application **0.7.2** alongside the original Tauri application. Both use local storage and have separate databases.
 
 [Guide en français](native/README.fr.md) · [Native application guide](native/README.md) · [Original app and migration](docs/legacy.md)
 
-## League Desk 0.7.1 for Windows x64
+## League Desk 0.7.2 for Windows x64
 
-[Download the portable ZIP](https://github.com/Neruaka/LOL-account-Manager/releases/download/v0.7.1/LeagueDesk-0.7.1-Windows-x64.zip) · [Release notes and SHA-256](https://github.com/Neruaka/LOL-account-Manager/releases/tag/v0.7.1) · [French guide](native/README.fr.md)
+[Download the portable ZIP](https://github.com/Neruaka/LOL-account-Manager/releases/download/v0.7.2/LeagueDesk-0.7.2-Windows-x64.zip) · [Release notes and SHA-256](https://github.com/Neruaka/LOL-account-Manager/releases/tag/v0.7.2) · [French guide](native/README.fr.md)
 
 Extract the archive, keep both executables together and open **league-desk.exe**. Use **Play League.exe** to choose an account before starting Riot Client. The portable builds are unsigned. The screenshots use fictional profiles and results.
 
@@ -30,7 +30,9 @@ Use **Sync all** to refresh every profile in sequence. Sort by rank, win rate, r
 
 ## Find an account by champion
 
-Select a champion from the [list](native/images/champions-en.png) or type a name. Searching for **Evelynn** here finds two profiles. Open **View** for their history or **Play** to select one. The cards summarize the account across champions.
+Select a champion from the [list](native/images/champions-en.png) or type a name. Searching for **Evelynn** here finds two profiles. Open **View** for their history or **Play** to select one. An exact name shows each profile’s results for that champion, lifetime mastery when available, and the best account by win rate. Combine season, time and queue filters. Open **View → Load earlier games** after a sync to expand your local history.
+
+![Most played champions and performance filters](native/images/champions-en.png)
 
 ![Evelynn search with two matching accounts](native/images/eve-en.png)
 

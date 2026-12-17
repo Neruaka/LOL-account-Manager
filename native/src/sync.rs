@@ -57,7 +57,25 @@ impl Desk {
             );
         } else if self.account(&id).is_some() && self.syncing.insert(id.clone()) {
             self.pending_sync.push_back(id);
+        } else if self.older.contains(&id) {
+            // A live game can end while the older page is downloading.
+            self.refresh_after_page.insert(id);
         }
+    }
+
+    pub fn enqueue_older(&mut self, id: String) {
+        if self.syncing.contains(&id) || self.older.contains(&id) {
+            return;
+        }
+        let Some(a) = self.account(&id) else { return };
+        if a.puuid.is_empty() || a.last_sync.is_empty() || a.record.exhausted() {
+            return;
+        }
+        if !self.data.api_key.is_empty() {
+            // Retain the job type while key validation pauses and requeues IDs.
+            self.older.insert(id.clone());
+        }
+        self.enqueue_sync(id);
     }
 
     fn next_sync(&mut self) -> Option<Account> {
@@ -70,6 +88,15 @@ impl Desk {
         }
         while let Some(id) = self.pending_sync.pop_front() {
             if let Some(a) = self.account(&id) {
+                let older = self.older.contains(&id);
+                if older && (a.puuid.is_empty() || a.last_sync.is_empty() || a.record.exhausted()) {
+                    self.older.remove(&id);
+                    self.syncing.remove(&id);
+                    if self.refresh_after_page.remove(&id) {
+                        self.enqueue_sync(id);
+                    }
+                    continue;
+                }
                 let profile = Account {
                     id: id.clone(),
                     region: a.region.clone(),
@@ -78,12 +105,20 @@ impl Desk {
                     puuid: a.puuid.clone(),
                     icon_id: a.icon_id,
                     matches: a.matches.clone(),
+                    last_sync: a.last_sync.clone(),
+                    record: if older {
+                        a.record.clone()
+                    } else {
+                        Default::default()
+                    },
                     ..Default::default()
                 };
                 self.active_sync = Some(id);
                 return Some(profile);
             }
             self.syncing.remove(&id);
+            self.older.remove(&id);
+            self.refresh_after_page.remove(&id);
         }
         None
     }
@@ -93,8 +128,14 @@ impl Desk {
             let tx = self.tx.clone();
             let key = self.data.api_key.clone();
             let generation = self.keys.generation;
+            let older = self.older.contains(&profile.id);
             std::thread::spawn(move || {
-                let r = riot::sync(&key, &profile).map(Box::new);
+                let r = if older {
+                    riot::older(&key, &profile)
+                } else {
+                    riot::sync(&key, &profile)
+                }
+                .map(Box::new);
                 let _ = tx.send(ResultMsg::Synced(generation, profile.id, r));
             });
         }
@@ -244,6 +285,77 @@ mod tests {
         desk.data.accounts.remove(0);
         assert_eq!(desk.next_sync().unwrap().id, "2");
         assert_eq!(desk.syncing.len(), 1);
+    }
+
+    #[test]
+    fn older_page_merges_only_archive_and_preserves_a_pending_refresh() {
+        let mut d = fixture();
+        let id = String::from("1");
+        let _ = d.update(Msg::Older(id.clone()));
+        assert!(d.syncing.is_empty());
+        let a = &mut d.data.accounts[1];
+        a.puuid = "owner".into();
+        a.last_sync = "2026-03-10T12:00:00Z".into();
+        a.lp = 17;
+        a.matches.push(crate::model::Match {
+            id: "latest".into(),
+            win: true,
+            ..Default::default()
+        });
+        a.record.capture(&a.matches);
+        let _ = d.update(Msg::Older(id.clone()));
+        let _ = d.update(Msg::Older(id.clone()));
+        assert_eq!(d.pending_sync.len(), 1);
+        let mut page = d.next_sync().unwrap();
+        assert_eq!(page.record.totals(), (1, 1));
+        assert!(page.username.is_empty() && page.password.is_empty());
+        d.enqueue_sync(id.clone());
+        page.record = Default::default();
+        page.record.capture(&[crate::model::Match {
+            id: "past".into(),
+            win: false,
+            ..Default::default()
+        }]);
+        page.matches.clear();
+        page.last_sync.clear();
+        // Keep validation and network dispatch off during this simulated result.
+        d.validating = true;
+        d.tx.send(ResultMsg::Synced(
+            d.keys.generation,
+            id.clone(),
+            Ok(Box::new(page)),
+        ))
+        .unwrap();
+        let _ = d.tick();
+        let stored = d.store.load().unwrap();
+        let a = &stored.accounts[1];
+        assert_eq!(a.matches[0].id, "latest");
+        assert_eq!(a.lp, 17);
+        assert_eq!(a.last_sync, "2026-03-10T12:00:00Z");
+        assert_eq!(a.record.totals(), (1, 2));
+        assert!(d.older.is_empty());
+        assert_eq!(d.pending_sync.front(), Some(&id));
+    }
+
+    #[test]
+    fn old_pages_do_not_follow_a_reassigned_profile() {
+        let mut d = fixture();
+        d.data.accounts[0].puuid = "former-player".into();
+        d.data.accounts[0].last_sync = "2026-03-10T12:00:00Z".into();
+        d.enqueue_older("0".into());
+        let mut page = d.next_sync().unwrap();
+        page.record.observe("Evelynn");
+        d.data.accounts[0].puuid = "other-player".into();
+        d.validating = true;
+        d.tx.send(ResultMsg::Synced(
+            d.keys.generation,
+            "0".into(),
+            Ok(Box::new(page)),
+        ))
+        .unwrap();
+        let _ = d.tick();
+        assert!(!d.data.accounts[0].record.exact("Evelynn"));
+        assert!(d.syncing.is_empty() && d.older.is_empty());
     }
 
     #[test]

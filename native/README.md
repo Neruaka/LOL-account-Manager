@@ -1,4 +1,4 @@
-# League Desk 0.7.1 for Windows
+# League Desk 0.7.2 for Windows
 
 [Guide en français](README.fr.md)
 
@@ -6,7 +6,7 @@ League Desk is a local profile manager built with Rust, Iced and SQLite. You can
 
 ## Screenshots
 
-[Download for Windows x64](https://github.com/Neruaka/LOL-account-Manager/releases/download/v0.7.1/LeagueDesk-0.7.1-Windows-x64.zip) · [Release notes](https://github.com/Neruaka/LOL-account-Manager/releases/tag/v0.7.1) · [Picker](images/picker-en.png) · [Customization](images/edit-en.png) · [Settings](images/settings-en.png)
+[Download for Windows x64](https://github.com/Neruaka/LOL-account-Manager/releases/download/v0.7.2/LeagueDesk-0.7.2-Windows-x64.zip) · [Release notes](https://github.com/Neruaka/LOL-account-Manager/releases/tag/v0.7.2) · [Picker](images/picker-en.png) · [Customization](images/edit-en.png) · [Settings](images/settings-en.png)
 
 ![Dashboard with fictional profiles and match results](images/art-en.png)
 
@@ -48,9 +48,15 @@ Overall win rate divides all recorded wins by all recorded League games across p
 
 [Example with 18 fictional accounts](images/stats18-en.png) · The 14 ranked profiles average Emerald III. The overall win rate is 66.7% from 144 wins in 216 recorded games.
 
+The top 10 ranks champions by recorded games. Combine a season, a game queue and a time window (7, 30, 90, 365 days or all time). Seasons use the annual game version or the UTC year of completion for older games without a patch. Filters apply to **Champions**.
+
+The best account has the highest champion win rate, with games played breaking ties. Check the sample size. KDA uses total kills plus assists divided by total deaths. Mastery level and points show the latest available lifetime snapshot across seasons.
+
+Once synced, choose **View → Load earlier games** for up to 20 additional games per click. Older matches contribute to statistics without replacing the recent list. The vault retains your results, champions, queues, seasons, dates, durations and scores. Older wins with missing details remain in global totals and contribute to champion statistics once retrieved. Data Dragon portraits are cached with initials as a fallback.
+
 ![List of previously played champions](images/champions-en.png)
 
-Search for **Evelynn** to find the two matching profiles in this example. Choose **View** for match history or **Play** to select a profile. The win rate on each card covers all champions on that account.
+Search for **Evelynn** to find the two matching profiles in this example. Choose **View** for match history or **Play** to select a profile. Exact names show champion-specific statistics on each card. Partial names offer suggestions and general account cards.
 
 ![Champion search using the same profile cards](images/eve-en.png)
 

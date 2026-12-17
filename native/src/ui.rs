@@ -1,4 +1,6 @@
 use super::*;
+#[path = "champion_ui.rs"]
+mod champion_ui;
 use iced::{
     font::Weight,
     widget::{
@@ -571,7 +573,7 @@ impl Desk {
             ),
         }
     }
-    fn card(&self, a: &Account) -> El<'static> {
+    fn card(&self, a: &Account, champion: Option<&str>) -> El<'static> {
         let id = &a.id;
         let (fg, bg) = accent(a);
         let star = button(glyph(
@@ -626,16 +628,25 @@ impl Desk {
         ]
         .spacing(8)
         .align_y(Center);
+        let performance = if let Some(name) = champion {
+            self.champion_numbers(a, name)
+        } else {
+            column![
+                row![
+                    label(self.l("20 DERNIÈRES", "LAST 20"), 11, SOFT, true),
+                    horizontal_space(),
+                    label(self.stats(a), 13, HI, true)
+                ]
+                .align_y(Center),
+                results,
+            ]
+            .spacing(13)
+            .into()
+        };
         let details = column![
             profile,
             rating,
-            row![
-                label(self.l("20 DERNIÈRES", "LAST 20"), 11, SOFT, true),
-                horizontal_space(),
-                label(self.stats(a), 13, HI, true)
-            ]
-            .align_y(Center),
-            results,
+            performance,
             row![
                 action(self.l("Détails", "View"), Msg::Details(id.clone()), 0),
                 horizontal_space(),
@@ -743,109 +754,12 @@ impl Desk {
         }
         page.into()
     }
-    fn champion_view(&self) -> El<'_> {
-        let q = self.champion_query.trim();
-        let names = stats::champions(&self.data.accounts);
-        let mut list=column![
-            row![h("Champions",28),chip(names.len().to_string(),MINT,SEA),horizontal_space(),
-                action(self.l("Statistiques","Statistics"),Msg::Navigate(Page::Stats),0)].spacing(12).align_y(Center),
-            sub(self.l("Retrouvez les comptes sur lesquels vous avez joué un champion. Les cartes résument toutes les parties du compte.","Find accounts where you played a champion. Each card summarizes all games on that account.")),
-            row![
-                text_input(self.l("Rechercher un champion, par exemple Evelynn","Search for a champion, e.g. Evelynn"),&self.champion_query)
-                    .padding(12).size(16).on_input(|s|Msg::Input(Field::Champion,s)),
-                action(self.l("Effacer","Clear"),Msg::Input(Field::Champion,String::new()),0)
-            ].spacing(10).align_y(Center)
-        ].spacing(16);
-        if names.is_empty() {
-            return list
-                .push(tile(
-                    column![
-                        h(
-                            self.l("Aucun champion enregistré", "No champions recorded"),
-                            19
-                        ),
-                        sub(self.l(
-                            "Synchronisez un compte depuis sa fiche ou activez le suivi en direct.",
-                            "Sync a profile from its details or enable live tracking."
-                        )),
-                        action(self.l("Comptes", "Accounts"), Msg::Navigate(Page::Home), 1)
-                    ]
-                    .spacing(12),
-                ))
-                .into();
-        }
-        let query = stats::key(q);
-        let choices: Vec<_> = names
-            .iter()
-            .copied()
-            .filter(|n| q.is_empty() || (!query.is_empty() && stats::key(n).contains(&query)))
-            .collect();
-        if q.is_empty() {
-            for group in choices.chunks(4) {
-                let mut row = row![].spacing(10);
-                for name in group {
-                    row = row.push(
-                        container(action(
-                            *name,
-                            Msg::Input(Field::Champion, name.to_string()),
-                            0,
-                        ))
-                        .width(FillPortion(1)),
-                    );
-                }
-                for _ in group.len()..4 {
-                    row = row.push(horizontal_space().width(FillPortion(1)));
-                }
-                list = list.push(row);
-            }
-            return list.into();
-        }
-        let exact = choices.iter().any(|name| stats::key(name) == query);
-        let accounts: Vec<_> = self
-            .sorted()
-            .into_iter()
-            .filter(|a| {
-                if exact {
-                    a.record.exact(q)
-                } else {
-                    a.record.played(q)
-                }
-            })
-            .collect();
-        if accounts.is_empty() {
-            return list
-                .push(sub(self.l(
-                    "Aucun compte trouvé pour ce champion.",
-                    "No account found for this champion.",
-                )))
-                .into();
-        }
-        if !exact {
-            let mut suggestions = row![].spacing(8);
-            for name in choices.into_iter().take(4) {
-                suggestions =
-                    suggestions.push(action(name, Msg::Input(Field::Champion, name.into()), 5));
-            }
-            list = list.push(suggestions);
-        }
-        list = list.push(label(
-            format!(
-                "{}   /   {}",
-                self.l("COMPTES TROUVÉS", "MATCHING ACCOUNTS"),
-                accounts.len()
-            ),
-            12,
-            MINT,
-            true,
-        ));
-        list.push(self.card_grid(&accounts)).into()
-    }
-    fn card_grid(&self, accounts: &[&Account]) -> El<'static> {
+    fn card_grid(&self, accounts: &[&Account], champion: Option<&str>) -> El<'static> {
         let mut list = column![].spacing(16);
         for pair in accounts.chunks(2) {
-            let mut cards = row![self.card(pair[0])].spacing(16);
+            let mut cards = row![self.card(pair[0], champion)].spacing(16);
             if pair.len() == 2 {
-                cards = cards.push(self.card(pair[1]));
+                cards = cards.push(self.card(pair[1], champion));
             } else {
                 cards = cards.push(horizontal_space().width(FillPortion(1)));
             }
@@ -1029,7 +943,7 @@ impl Desk {
                 })
                 .collect();
             if !accounts.is_empty() {
-                list = list.push(self.card_grid(&accounts));
+                list = list.push(self.card_grid(&accounts, None));
             }
             if accounts.is_empty() {
                 list = list.push(sub(self.l(
@@ -1171,6 +1085,7 @@ impl Desk {
             };
             let line = row![
                 container(chip(score, fg, bg)).width(90),
+                self.portrait(&m.champion, 32.),
                 container(h(&m.champion, 15)).width(Fill),
                 container(sub(self.tr(&m.queue))).width(Fill),
                 container(label(
@@ -1180,7 +1095,7 @@ impl Desk {
                     true
                 ))
                 .width(130),
-                container(sub(format!("{}m {}s", m.seconds / 60, m.seconds % 60))).width(98),
+                container(sub(format!("{}m {:02}s", m.seconds / 60, m.seconds % 60))).width(76),
                 sub(self.date(&m.ended))
             ]
             .spacing(8)
@@ -1275,6 +1190,8 @@ impl Desk {
             row![
                 h(self.l("Historique des parties", "Match history"), 22),
                 horizontal_space(),
+                self.older_button(a),
+                horizontal_space().width(8),
                 action(
                     if self.syncing.contains(&a.id) {
                         self.l("Synchro…", "Syncing…")
@@ -1286,6 +1203,10 @@ impl Desk {
                 )
             ]
             .align_y(Center),
+            sub(self.l(
+                "Les 20 dernières parties sont visibles ici. Les précédentes complètent les statistiques.",
+                "This list shows the latest 20 games. Loading older games adds to your statistics."
+            )),
             history
         ]
         .spacing(18)

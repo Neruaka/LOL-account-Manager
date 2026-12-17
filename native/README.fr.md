@@ -1,10 +1,10 @@
-# League Desk 0.7.1 pour Windows
+# League Desk 0.7.2 pour Windows
 
 [Guide technique en anglais](README.md)
 
 ## Aperçu
 
-[Télécharger pour Windows x64](https://github.com/Neruaka/LOL-account-Manager/releases/download/v0.7.1/LeagueDesk-0.7.1-Windows-x64.zip) · [Notes de version](https://github.com/Neruaka/LOL-account-Manager/releases/tag/v0.7.1) · [Sélecteur](images/picker-art.png) · [Personnalisation](images/edit.png) · [Paramètres](images/settings.png)
+[Télécharger pour Windows x64](https://github.com/Neruaka/LOL-account-Manager/releases/download/v0.7.2/LeagueDesk-0.7.2-Windows-x64.zip) · [Notes de version](https://github.com/Neruaka/LOL-account-Manager/releases/tag/v0.7.2) · [Sélecteur](images/picker-art.png) · [Personnalisation](images/edit.png) · [Paramètres](images/settings.png)
 
 ![Tableau de bord avec quatre profils fictifs](images/art.png)
 
@@ -51,9 +51,15 @@ Ouvre **Comptes → Détails → Synchroniser** pour actualiser un profil avec t
 
 ### Champions
 
+Le top 10 classe les champions par nombre de parties enregistrées. Combine la saison, la période (7, 30, 90 ou 365 jours ou tout l’historique) et le mode de jeu. La saison annuelle vient de la version de jeu ou, pour une ancienne partie sans version, de son année de fin en UTC. Les filtres s’appliquent à la page **Champions**.
+
+Le meilleur compte est celui qui a le meilleur taux de victoire avec ce champion. Le nombre de parties départage les égalités. Vérifie le volume avant de comparer deux profils. Le KDA divise les éliminations et assistances cumulées par les morts cumulées. Le niveau et les points de maîtrise proviennent du dernier relevé Riot disponible, toutes saisons confondues.
+
+Après une synchronisation, utilise **Détails → Parties précédentes** pour charger jusqu’à 20 parties supplémentaires par clic. Ces parties complètent les statistiques sans remplacer la liste des parties récentes. Le coffre conserve les résultats, le champion, le mode, la saison, la date, la durée et les scores de ton profil. Les anciennes victoires sans fiche détaillée restent dans les cumuls globaux. Elles rejoignent les statistiques par champion lorsque la fiche est récupérée. Les portraits de Data Dragon sont mis en cache et remplacés par des initiales si nécessaire.
+
 ![Liste des champions déjà joués](images/champions.png)
 
-Dans cet exemple, une recherche sur **Evelynn** retrouve les profils **Principal** et **Jungle**. Clique sur **Détails** pour consulter un historique ou sur **Jouer** pour choisir le profil. Le taux de victoire des cartes concerne tous les champions du compte.
+Dans cet exemple, une recherche sur **Evelynn** retrouve les profils **Principal** et **Jungle**. Clique sur **Détails** pour consulter un historique ou sur **Jouer** pour choisir le profil. Pour un nom exact, chaque carte indique les performances du champion sélectionné sur le profil. Une recherche partielle propose des champions et des cartes générales.
 
 ![Recherche d’Evelynn avec les cartes des comptes correspondants](images/evelynn.png)
 
