@@ -1,0 +1,53 @@
+name: League Desk Windows release
+on:
+  push:
+    branches: [main]
+    paths: ['docs/releases/v*.md']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: release-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: native
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check release notes
+        run: |
+          $v = (cargo metadata --no-deps --format-version 1 --locked | ConvertFrom-Json).packages[0].version
+          if ($v -notmatch '^\d+\.\d+\.\d+$' -or !(Test-Path "../docs/releases/v$v.md")) { throw "Missing version or notes" }
+          "VERSION=$v" >> $env:GITHUB_ENV
+      - name: Run offline tests and build x64 binaries
+        run: |
+          rustup default stable-x86_64-pc-windows-msvc
+          cargo test --release --locked
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo build --release --locked --bins
+      - name: Package portable app
+        run: |
+          New-Item -ItemType Directory LeagueDesk
+          Copy-Item target/release/league-desk.exe LeagueDesk/
+          Copy-Item target/release/play-league.exe 'LeagueDesk/Play League.exe'
+          Copy-Item README.md,README.fr.md LeagueDesk/
+          Copy-Item images LeagueDesk/images -Recurse
+          $file = "LeagueDesk-$env:VERSION-Windows-x64.zip"
+          Compress-Archive LeagueDesk $file
+          $hash = (Get-FileHash $file -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $file" | Set-Content "$file.sha256" -Encoding ascii
+      - name: Publish version on GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $file = "LeagueDesk-$env:VERSION-Windows-x64.zip"
+          gh release create "v$env:VERSION" $file "$file.sha256" --target "$env:GITHUB_SHA" --title "League Desk $env:VERSION" --notes-file "../docs/releases/v$env:VERSION.md"
