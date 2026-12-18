@@ -112,6 +112,9 @@ enum Msg {
     Pick(String),
     PickerPin(String),
     PickerFilter(String),
+    PickerChampion(bool),
+    PickerDays(u32),
+    PickerMin(usize),
     PickerSubmit,
     PickerCaptured(Id, iced::keyboard::Key),
     BackToPicker,
@@ -179,6 +182,9 @@ struct Desk {
     main: Option<Id>,
     picker: Option<Id>,
     picker_query: String,
+    picker_champion: bool,
+    picker_days: u32,
+    picker_min: usize,
     picker_cursor: usize,
     companion: Option<Id>,
     page: Page,
@@ -291,6 +297,9 @@ fn create_desk(
         main: None,
         picker: None,
         picker_query: String::new(),
+        picker_champion: false,
+        picker_days: 0,
+        picker_min: 10,
         picker_cursor: 0,
         companion: None,
         page: Page::Home,
@@ -476,6 +485,7 @@ impl Desk {
         }
         if win == Win::Picker {
             self.picker_query.clear();
+            self.picker_champion = false;
             self.picker_cursor = 0;
             self.picked.clear();
         }
@@ -857,6 +867,18 @@ impl Desk {
                 }
             }
             Msg::PickerFilter(value) => return self.picker_filter(value),
+            Msg::PickerChampion(v) => {
+                self.picker_champion = v;
+                return self.picker_filter(String::new());
+            }
+            Msg::PickerDays(v) => {
+                self.picker_days = v;
+                return self.picker_filter(self.picker_query.clone());
+            }
+            Msg::PickerMin(v) => {
+                self.picker_min = v;
+                return self.picker_filter(self.picker_query.clone());
+            }
             Msg::PickerPin(id) => return self.picker_pin(id),
             Msg::PickerSubmit => {
                 return self.picker_key(iced::keyboard::Key::Named(

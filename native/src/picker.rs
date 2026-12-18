@@ -9,6 +9,11 @@ const LIST: &str = "profile-picker-results";
 const HEIGHT: u16 = 108;
 const GAP: u16 = 8;
 
+struct Entry<'a> {
+    account: &'a Account,
+    performance: Option<(stats::Totals, Option<i64>)>,
+}
+
 fn matches(a: &Account, query: &str) -> bool {
     let words = query.to_lowercase();
     if words.trim().is_empty() {
@@ -31,16 +36,36 @@ fn scroll(index: usize) -> Task<Msg> {
         scrollable::Id::new(LIST),
         scrollable::AbsoluteOffset {
             x: 0.,
-            y: index.saturating_sub(1) as f32 * f32::from(HEIGHT + GAP),
+            // A short window with the champion controls may fit only one card.
+            y: index as f32 * f32::from(HEIGHT + GAP),
         },
     )
 }
 
 impl Desk {
-    fn picker_results(&self) -> Vec<&Account> {
-        self.picker_accounts()
+    fn picker_results(&self) -> Vec<Entry<'_>> {
+        let accounts = self.picker_accounts();
+        if self.picker_champion {
+            return stats::picker_rank(
+                accounts,
+                &self.picker_query,
+                self.picker_days,
+                self.picker_min,
+            )
+            .into_iter()
+            .map(|(account, totals, last)| Entry {
+                account,
+                performance: Some((totals, last)),
+            })
+            .collect();
+        }
+        accounts
             .into_iter()
             .filter(|a| matches(a, &self.picker_query))
+            .map(|account| Entry {
+                account,
+                performance: None,
+            })
             .collect()
     }
 
@@ -58,7 +83,7 @@ impl Desk {
         self.picker_cursor = self
             .picker_results()
             .iter()
-            .position(|a| a.id == id)
+            .position(|entry| entry.account.id == id)
             .unwrap_or_default();
         Task::batch([task, scroll(self.picker_cursor)])
     }
@@ -87,13 +112,15 @@ impl Desk {
             Key::Named(Named::ArrowUp) => (cursor + count - 1) % count,
             Key::Named(Named::Home) => 0,
             Key::Named(Named::End) => count - 1,
-            Key::Named(Named::Enter) => return self.update(Msg::Pick(profiles[cursor].id.clone())),
-            Key::Named(Named::F2) => return self.picker_pin(profiles[cursor].id.clone()),
+            Key::Named(Named::Enter) => {
+                return self.update(Msg::Pick(profiles[cursor].account.id.clone()))
+            }
+            Key::Named(Named::F2) => return self.picker_pin(profiles[cursor].account.id.clone()),
             // TextInput consumes typed digits. Only ignored events arrive here.
             Key::Character(c) => {
                 if let Ok(n @ 1..=9) = c.parse::<usize>() {
                     if let Some(a) = profiles.get(n - 1) {
-                        return self.update(Msg::Pick(a.id.clone()));
+                        return self.update(Msg::Pick(a.account.id.clone()));
                     }
                 }
                 return Task::none();
@@ -103,7 +130,137 @@ impl Desk {
         scroll(self.picker_cursor)
     }
 
-    fn picker_card(&self, a: &Account, i: usize, active: bool) -> El<'static> {
+    fn champion_controls(&self) -> El<'static> {
+        let mut line = row![].spacing(5).align_y(Center);
+        for days in [0, 7, 30, 90] {
+            let caption = if days == 0 {
+                self.l("Tout", "All").to_owned()
+            } else {
+                format!("{days} {}", self.l("j", "d"))
+            };
+            let selected = days == self.picker_days;
+            line = line.push(
+                button(label(caption, 13, if selected { MINT } else { HI }, true))
+                    .padding([7, 10])
+                    .style(style(if selected { 5 } else { 4 }))
+                    .on_press(Msg::PickerDays(days)),
+            );
+        }
+        line.push(horizontal_space())
+            .push(label(self.l("Parties min.", "Min. games"), 13, SOFT, true))
+            .push(
+                pick_list([1, 5, 10, 20, 50], Some(self.picker_min), Msg::PickerMin)
+                    .text_size(14)
+                    .padding([7, 10])
+                    .width(78),
+            )
+            .into()
+    }
+
+    fn champion_suggestions(&self) -> El<'static> {
+        let names = stats::champions(&self.data.accounts);
+        let query = stats::key(&self.picker_query);
+        if names.is_empty() {
+            return tile(sub(self.l(
+                "Synchronisez un profil pour retrouver ses champions.",
+                "Sync a profile to see its champions.",
+            )));
+        }
+        if names.iter().any(|name| stats::key(name) == query) {
+            return tile(sub(self.l(
+                "Aucune partie sur cette période. Essayez « Tout ».",
+                "No games in this period. Try All.",
+            )));
+        }
+        let mut suggestions = column![sub(self.l(
+            "Choisissez un champion enregistré",
+            "Choose a recorded champion"
+        ))]
+        .spacing(6);
+        let mut found = false;
+        for name in names
+            .into_iter()
+            .filter(|name| stats::key(name).contains(&query))
+        {
+            found = true;
+            suggestions = suggestions.push(
+                button(h(name, 14))
+                    .style(style(4))
+                    .padding([8, 12])
+                    .width(Fill)
+                    .on_press(Msg::PickerFilter(name.to_owned())),
+            );
+        }
+        if !found {
+            return tile(sub(self.l(
+                "Aucun champion trouvé dans l’historique.",
+                "No matching champion in recorded games.",
+            )));
+        }
+        suggestions.into()
+    }
+
+    fn picker_performance(&self, t: stats::Totals, last: Option<i64>) -> El<'static> {
+        let date = last
+            .and_then(|ts| chrono::DateTime::from_timestamp(ts, 0))
+            .map(|dt| {
+                dt.with_timezone(&chrono::Local)
+                    .format(self.l("%d/%m/%y", "%d %b %Y"))
+                    .to_string()
+            })
+            .unwrap_or_else(|| "—".into());
+        let ratio = match t.kda() {
+            Some(v) if v.is_infinite() => "∞".into(),
+            Some(v) if self.data.english => format!("{v:.2}"),
+            Some(v) => format!("{v:.2}").replace('.', ","),
+            None => "—".into(),
+        };
+        let eligible = t.games >= self.picker_min;
+        let games = if t.games == 1 {
+            self.l("partie", "game")
+        } else {
+            self.l("parties", "games")
+        };
+        column![
+            row![
+                label(
+                    stats::rate(t.wins, t.games, self.data.english),
+                    13,
+                    if eligible { MINT } else { SOFT },
+                    true
+                ),
+                label(format!("{} {games}", t.games), 13, HI, false),
+                label(format!("KDA {ratio}"), 13, HI, false)
+            ]
+            .spacing(13)
+            .align_y(Center),
+            row![
+                label(
+                    format!("{} {date}", self.l("Dernière", "Last")),
+                    12,
+                    SOFT,
+                    false
+                ),
+                horizontal_space(),
+                label(
+                    if eligible {
+                        ""
+                    } else {
+                        self.l("Hors classement", "Below minimum")
+                    },
+                    12,
+                    GOLD,
+                    true
+                )
+            ]
+            .align_y(Center)
+        ]
+        .spacing(4)
+        .into()
+    }
+
+    fn picker_card(&self, entry: Entry<'_>, i: usize, active: bool) -> El<'static> {
+        let a = entry.account;
         let (fg, _) = accent(a);
         let mut name = row![h(short(&title(a), 16), 16), horizontal_space()].align_y(Center);
         let mode = if a.autofill {
@@ -120,60 +277,68 @@ impl Desk {
         if !mode.is_empty() {
             name = name.push(label(mode, 12, MINT, true));
         }
-        let mut ranked = row![label(
-            self.tr(&rank(a)).replace("   ·   ", " · "),
-            13,
-            fg,
-            true
-        )]
-        .spacing(12);
-        if let Some(diff) = crate::progress::last_delta(a) {
-            let color = if diff > 0 {
-                MINT
-            } else if diff < 0 {
-                ROSE
-            } else {
-                SOFT
-            };
-            ranked = ranked.push(label(
-                format!("{diff:+} {}", self.l("PL", "LP")),
-                13,
-                color,
-                true,
-            ));
-        }
-        let last: El<'static> = if let Some(m) = a.matches.first() {
-            let date = if chrono::DateTime::parse_from_rfc3339(&m.ended).is_ok() {
-                self.date(&m.ended)
-            } else {
-                "—".into()
-            };
-            row![
-                label(short(&m.champion, 18), 13, HI, true),
-                label(
-                    if m.win {
-                        self.l("Victoire", "Win")
-                    } else {
-                        self.l("Défaite", "Loss")
-                    },
-                    12,
-                    if m.win { MINT } else { ROSE },
-                    true
-                ),
-                horizontal_space(),
-                label(date, 12, SOFT, false),
-            ]
-            .spacing(7)
-            .align_y(Center)
-            .into()
+        let mut details = column![name, label(riot_id(a), 12, SOFT, false)]
+            .spacing(4)
+            .width(Fill);
+        if let Some((totals, last)) = entry.performance {
+            details = details.push(self.picker_performance(totals, last));
         } else {
-            label(
-                self.l("Aucune partie enregistrée", "No recorded games"),
+            let mut ranked = row![label(
+                self.tr(&rank(a)).replace("   ·   ", " · "),
                 13,
-                SOFT,
-                false,
-            )
-        };
+                fg,
+                true
+            )]
+            .spacing(12);
+            if let Some(diff) = crate::progress::last_delta(a) {
+                let color = if diff > 0 {
+                    MINT
+                } else if diff < 0 {
+                    ROSE
+                } else {
+                    SOFT
+                };
+                ranked = ranked.push(label(
+                    format!("{diff:+} {}", self.l("PL", "LP")),
+                    13,
+                    color,
+                    true,
+                ));
+            }
+            let last: El<'static> = if let Some(m) = a.matches.first() {
+                let date = if chrono::DateTime::parse_from_rfc3339(&m.ended).is_ok() {
+                    self.date(&m.ended)
+                } else {
+                    "—".into()
+                };
+                row![
+                    label(short(&m.champion, 18), 13, HI, true),
+                    label(
+                        if m.win {
+                            self.l("Victoire", "Win")
+                        } else {
+                            self.l("Défaite", "Loss")
+                        },
+                        12,
+                        if m.win { MINT } else { ROSE },
+                        true
+                    ),
+                    horizontal_space(),
+                    label(date, 12, SOFT, false),
+                ]
+                .spacing(7)
+                .align_y(Center)
+                .into()
+            } else {
+                label(
+                    self.l("Aucune partie enregistrée", "No recorded games"),
+                    13,
+                    SOFT,
+                    false,
+                )
+            };
+            details = details.push(ranked).push(last);
+        }
         let shortcut: El<'static> = if i < 9 {
             chip(
                 (i + 1).to_string(),
@@ -183,9 +348,6 @@ impl Desk {
         } else {
             glyph("\u{E768}", 14, if active { MINT } else { SOFT })
         };
-        let details = column![name, label(riot_id(a), 12, SOFT, false), ranked, last,]
-            .spacing(4)
-            .width(Fill);
         let card = button(
             row![container(shortcut).center_x(30), self.avatar(a), details,]
                 .spacing(12)
@@ -224,10 +386,14 @@ impl Desk {
         let count = profiles.len();
         let selected = self.picker_cursor.min(count.saturating_sub(1));
         let search = text_input(
-            self.l(
-                "Profil, Riot ID, région ou dernier champion",
-                "Profile, Riot ID, region or last champion",
-            ),
+            if self.picker_champion {
+                self.l("Nom du champion", "Champion name")
+            } else {
+                self.l(
+                    "Profil, Riot ID, région ou dernier champion",
+                    "Profile, Riot ID, region or last champion",
+                )
+            },
             &self.picker_query,
         )
         .id(text_input::Id::new(SEARCH))
@@ -258,6 +424,10 @@ impl Desk {
                 0,
             ));
         }
+        let mut controls = column![find].spacing(9);
+        if self.picker_champion {
+            controls = controls.push(self.champion_controls());
+        }
         let mut cards = column![].spacing(GAP).width(Fill);
         for (i, a) in profiles.into_iter().enumerate() {
             cards = cards.push(self.picker_card(a, i, i == selected));
@@ -268,6 +438,8 @@ impl Desk {
                 Msg::New,
                 1,
             ));
+        } else if count == 0 && self.picker_champion {
+            cards = cards.push(self.champion_suggestions());
         } else if count == 0 {
             cards = cards.push(tile(sub(self.l(
                 "Aucun profil trouvé. Modifiez la recherche.",
@@ -293,8 +465,25 @@ impl Desk {
             ]
             .align_y(Center),
             row![
-                h(self.l("Choisissez votre compte", "Choose your account"), 24),
-                chip(count.to_string(), MINT, SEA)
+                h(
+                    if self.picker_champion {
+                        self.l("Par champion", "By champion")
+                    } else {
+                        self.l("Choisissez votre compte", "Choose your account")
+                    },
+                    22
+                ),
+                chip(count.to_string(), MINT, SEA),
+                horizontal_space(),
+                action(
+                    if self.picker_champion {
+                        self.l("Par profil", "By profile")
+                    } else {
+                        self.l("Par champion", "By champion")
+                    },
+                    Msg::PickerChampion(!self.picker_champion),
+                    4
+                )
             ]
             .spacing(12)
             .align_y(Center),
@@ -307,7 +496,7 @@ impl Desk {
                 SOFT,
                 false
             ),
-            find,
+            controls,
             list,
             row![
                 column![
@@ -387,15 +576,51 @@ mod tests {
     fn picker_search_is_independent_and_uses_visible_fields() {
         let mut d = fixture();
         d.search = "keep".into();
-        assert_eq!(d.picker_results()[0].id, "2");
+        assert_eq!(d.picker_results()[0].account.id, "2");
         let _ = d.picker_filter("player 0#test euw1 EVE".into());
         assert_eq!(d.picker_results().len(), 1);
-        assert_eq!(d.picker_results()[0].id, "0");
+        assert_eq!(d.picker_results()[0].account.id, "0");
         assert_eq!(d.search, "keep");
         let _ = d.picker_filter("none".into());
         assert!(d.picker_results().is_empty());
         let _ = d.picker_key(Key::Named(Named::ArrowDown));
         assert_eq!(d.picker_cursor, 0);
+    }
+
+    #[test]
+    fn champion_keys_follow_threshold_order_and_reset_on_filter_change() {
+        let mut d = fixture();
+        for (index, games) in [(1, 50), (2, 1)] {
+            let rows = (0..games)
+                .map(|i| model::Match {
+                    id: format!("demo-{i}"),
+                    champion: "Ahri".into(),
+                    win: i < 30,
+                    ..Default::default()
+                })
+                .collect::<Vec<_>>();
+            d.data.accounts[index].record.capture(&rows);
+        }
+        let _ = d.update(Msg::PickerChampion(true));
+        let _ = d.picker_filter("ahr".into());
+        assert!(d.picker_results().is_empty());
+        let _ = d.picker_key(Key::Named(Named::Enter));
+        assert!(d.picked.is_empty());
+        let _ = d.picker_filter("ahri".into());
+        assert_eq!(d.picker_results()[0].account.id, "1");
+        let _ = d.picker_key(Key::Named(Named::End));
+        assert_eq!(d.picker_results()[d.picker_cursor].account.id, "2");
+        let _ = d.picker_key(Key::Named(Named::F2));
+        assert!(!d.account("2").unwrap().favorite);
+        let _ = d.update(Msg::PickerMin(1));
+        assert_eq!(d.picker_cursor, 0);
+        assert_eq!(d.picker_results()[0].account.id, "2");
+        let _ = d.update(Msg::PickerDays(7));
+        assert!(d.picker_results().is_empty());
+        let _ = d.update(Msg::PickerChampion(false));
+        assert!(d.picker_query.is_empty());
+        assert_eq!(d.picker_results().len(), 3);
+        assert!(d.picked.is_empty());
     }
 
     #[test]
@@ -405,7 +630,7 @@ mod tests {
         assert_eq!(d.picker_cursor, 2);
         let _ = d.picker_key(Key::Named(Named::F2));
         assert!(d.account("1").unwrap().favorite);
-        assert_eq!(d.picker_results()[d.picker_cursor].id, "1");
+        assert_eq!(d.picker_results()[d.picker_cursor].account.id, "1");
         let _ = d.picker_filter("ahri".into());
         assert_eq!(d.picker_cursor, 0);
         let _ = d.picker_key(Key::Named(Named::ArrowDown));

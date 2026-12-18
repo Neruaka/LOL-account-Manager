@@ -91,6 +91,13 @@ pub struct Totals {
 }
 
 impl Totals {
+    fn compare_performance(&self, other: &Self) -> std::cmp::Ordering {
+        // Compare ratios without rounding, then prefer more observations.
+        (self.wins as u128 * other.games as u128)
+            .cmp(&(other.wins as u128 * self.games as u128))
+            .then(self.games.cmp(&other.games))
+    }
+
     fn add(&mut self, g: &Game) {
         self.games += 1;
         self.wins += usize::from(g.win);
@@ -207,15 +214,19 @@ impl Record {
         self.accumulate(name, filter, Utc::now().timestamp(), &mut out);
         out
     }
-    fn accumulate(&self, name: &str, filter: &Filter, now: i64, out: &mut Totals) {
+    /// Return the latest known end time among the games included in this pass.
+    fn accumulate(&self, name: &str, filter: &Filter, now: i64, out: &mut Totals) -> i64 {
         let id = key(name);
+        let mut latest = 0;
         for g in self.games.values() {
             if filter.accepts(g, now)
                 && (name.is_empty() || (!id.is_empty() && key(&g.champion) == id))
             {
                 out.add(g);
+                latest = latest.max(g.ended);
             }
         }
+        latest
     }
     pub fn exact(&self, query: &str) -> bool {
         self.champions.contains_key(&key(query))
@@ -300,13 +311,37 @@ pub fn best<'a>(accounts: &'a [Account], name: &str, filter: &Filter) -> Option<
             a.record.accumulate(name, filter, now, &mut t);
             (t.games > 0).then_some((a, t))
         })
-        .max_by(|(_, x), (_, y)| {
-            // Compare ratios without rounding, then prefer more observations.
-            (x.wins as u128 * y.games as u128)
-                .cmp(&(y.wins as u128 * x.games as u128))
-                .then(x.games.cmp(&y.games))
-        })
+        .max_by(|(_, x), (_, y)| x.compare_performance(y))
         .map(|(a, _)| a)
+}
+
+/// Keep small samples visible below the ranking. Stable ties preserve picker order.
+pub fn picker_rank<'a>(
+    accounts: Vec<&'a Account>,
+    champion: &str,
+    days: u32,
+    min: usize,
+) -> Vec<(&'a Account, Totals, Option<i64>)> {
+    let filter = Filter {
+        days,
+        ..Filter::default()
+    };
+    let now = Utc::now().timestamp();
+    let mut rows: Vec<_> = accounts
+        .into_iter()
+        .filter(|a| a.record.exact(champion))
+        .filter_map(|a| {
+            let mut total = Totals::default();
+            let latest = a.record.accumulate(champion, &filter, now, &mut total);
+            (total.games > 0).then_some((a, total, (latest > 0).then_some(latest)))
+        })
+        .collect();
+    rows.sort_by(|(_, x, _), (_, y, _)| {
+        (y.games >= min)
+            .cmp(&(x.games >= min))
+            .then_with(|| y.compare_performance(x))
+    });
+    rows
 }
 
 pub fn top(accounts: &[Account], filter: &Filter) -> Vec<(String, Totals)> {
@@ -462,6 +497,65 @@ mod tests {
         f.queue.clear();
         f.season = 2026;
         assert_eq!(champion(&profiles, "Evelynn", &f).kda(), None);
+    }
+
+    #[test]
+    fn picker_keeps_small_samples_below_eligible_profiles_and_stable_ties() {
+        let mut profiles = vec![Account::default(); 5];
+        for (i, (wins, games)) in [(1, 1), (6, 10), (30, 50), (30, 50), (0, 0)]
+            .into_iter()
+            .enumerate()
+        {
+            profiles[i].id = i.to_string();
+            profiles[i].record.observe("Evelynn");
+            for id in 0..games {
+                profiles[i]
+                    .record
+                    .capture(&[game(id, "Evelynn", id < wins)]);
+            }
+        }
+        let rows = picker_rank(profiles.iter().rev().collect(), " EVElynn ", 0, 10);
+        assert_eq!(
+            rows.iter()
+                .map(|(a, _, _)| a.id.as_str())
+                .collect::<Vec<_>>(),
+            ["3", "2", "1", "0"]
+        );
+        assert_eq!((rows[0].1.wins, rows[0].1.games, rows[0].2), (30, 50, None));
+        assert_eq!(
+            picker_rank(profiles.iter().collect(), "Evelynn", 0, 1)[0]
+                .0
+                .id,
+            "0"
+        );
+        assert!(picker_rank(profiles.iter().collect(), "Eve", 0, 1).is_empty());
+        assert!(picker_rank(profiles.iter().collect(), "", 0, 1).is_empty());
+    }
+
+    #[test]
+    fn picker_latest_and_totals_share_the_same_period_and_unique_ids() {
+        let now = Utc::now().timestamp();
+        let mut a = Account::default();
+        for (id, name, age) in [
+            (1, "Wukong", 8),
+            (2, "MonkeyKing", 1),
+            (2, "MonkeyKing", 1),
+            (3, "Ahri", 0),
+        ] {
+            let mut m = game(id, name, id == 2);
+            m.ended = DateTime::from_timestamp(now - age * 86_400, 0)
+                .unwrap()
+                .to_rfc3339();
+            m.kills = 4;
+            m.assists = 2;
+            m.deaths = 3;
+            a.record.capture(&[m]);
+        }
+        a.record.capture(&[game(4, "Wukong", false)]);
+        let (_, total, latest) = picker_rank(vec![&a], "Wukong", 7, 1)[0];
+        assert_eq!((total.wins, total.games, total.kda()), (1, 1, Some(2.0)));
+        assert_eq!(latest, Some(now - 86_400));
+        assert_eq!(picker_rank(vec![&a], "MonkeyKing", 0, 1)[0].1.games, 3);
     }
 
     #[test]
