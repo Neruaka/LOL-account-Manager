@@ -74,6 +74,9 @@ enum Field {
 enum Msg {
     Goal(String, String),
     Period(i64),
+    Session(Option<chrono::NaiveDate>),
+    SessionWeek,
+    MoreSession,
     Profile(String),
     Recent(String, String),
     CompactScout(bool),
@@ -230,6 +233,9 @@ struct Desk {
     fill_deadline: Instant,
     focus_profile: String,
     days: i64,
+    session_day: Option<chrono::NaiveDate>,
+    session_week: bool,
+    session_limit: usize,
     recent_loading: Option<(String, String)>,
     compact_scout: bool,
     live: HashMap<String, Result<Option<Live>, String>>,
@@ -348,6 +354,9 @@ fn create_desk(
         fill_deadline: now,
         live: HashMap::new(),
         days: 30,
+        session_day: None,
+        session_week: false,
+        session_limit: 12,
         focus_profile: String::new(),
         recent_loading: None,
         compact_scout: false,
@@ -1275,6 +1284,17 @@ impl Desk {
             Msg::CompactScout(v) => self.compact_scout = v,
             Msg::Recent(id, name) => self.fetch_recent(id, name),
             Msg::Period(days) => self.days = days,
+            Msg::Session(day) => {
+                self.session_day = day;
+                self.session_week = false;
+                self.session_limit = 12;
+            }
+            Msg::SessionWeek => {
+                self.session_day = None;
+                self.session_week = true;
+                self.session_limit = 12;
+            }
+            Msg::MoreSession => self.session_limit = self.session_limit.saturating_add(12),
             Msg::Profile(id) => self.focus_profile = id,
             Msg::Goal(id, goal) => {
                 let mut d = self.data.clone();

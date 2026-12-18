@@ -1,4 +1,4 @@
-# League Desk 0.8.3 for Windows
+# League Desk 0.8.4 for Windows
 
 [Guide en français](README.fr.md)
 
@@ -6,7 +6,7 @@ League Desk is a local profile manager built with Rust, Iced and SQLite. You can
 
 ## Screenshots
 
-[Download for Windows x64](https://github.com/Neruaka/LOL-account-Manager/releases/download/v0.8.3/LeagueDesk-0.8.3-Windows-x64.zip) · [Release notes](https://github.com/Neruaka/LOL-account-Manager/releases/tag/v0.8.3) · [Picker](images/picker-en.png) · [Customization](images/edit-en.png) · [Settings](images/settings081-en.png)
+[Download for Windows x64](https://github.com/Neruaka/LOL-account-Manager/releases/download/v0.8.4/LeagueDesk-0.8.4-Windows-x64.zip) · [Release notes](https://github.com/Neruaka/LOL-account-Manager/releases/tag/v0.8.4) · [Picker](images/picker-en.png) · [Customization](images/edit-en.png) · [Settings](images/settings081-en.png)
 
 ![Dashboard with fictional profiles and match results](images/art-en.png)
 
@@ -37,6 +37,14 @@ Filter accounts by failed syncs or profiles that have never synced. Check indivi
 **Pause** lets the current sync finish. **Resume** respects Riot’s waiting period and key restrictions. Pause and selection apply to this session. Cards show how old the data is. Open a profile for the sync date.
 
 ![Example with fictional profiles](images/v083-en.png)
+
+## Session report and interactive calendar
+
+Under **Progress → Activity**, choose a calendar cell to inspect games that ended on that local date. **Today** returns to the current day. **Last 7 days** includes today and the previous six days. The report below the calendar counts each game once per profile across all accounts.
+
+Streaks and net LP are per profile. The report sums known play time and lists undated results separately. Net LP compares the first and last readings in the period. An unranked reading or a change of UTC year breaks the comparison. No LP change is assigned to an individual game.
+
+![Example with fictional profiles](images/v084-en.png)
 
 ## Progress
 

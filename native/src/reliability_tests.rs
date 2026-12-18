@@ -11,6 +11,21 @@ use std::{
 
 const ID: &str = "canary-profile";
 
+#[test]
+fn switching_session_range_resets_pagination_and_calendar_date() {
+    let mut d = fixture();
+    let day = chrono::NaiveDate::from_ymd_opt(2026, 1, 1).unwrap();
+    let _ = d.update(Msg::Session(Some(day)));
+    assert_eq!(d.session_day, Some(day));
+    let _ = d.update(Msg::MoreSession);
+    assert_eq!(d.session_limit, 24);
+    let _ = d.update(Msg::SessionWeek);
+    assert!(d.session_week && d.session_day.is_none());
+    assert_eq!(d.session_limit, 12);
+    let _ = d.update(Msg::Session(None));
+    assert!(!d.session_week && d.session_day.is_none());
+}
+
 fn fixture() -> Desk {
     let data = Data {
         accounts: vec![Account {
