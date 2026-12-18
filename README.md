@@ -1,16 +1,16 @@
 # League Desk · LoL Account Manager
 
-A Windows desktop manager for your own League of Legends profiles. This branch contains the native Rust application **0.8.4** alongside the original Tauri application. Both use local storage and have separate databases.
+A Windows desktop manager for your own League of Legends profiles. This branch contains the native Rust application **0.8.5** alongside the original Tauri application. Both use local storage and have separate databases.
 
-[Changes](docs/releases/v0.8.4.md) · [Roadmap in French](docs/feuille-de-route.md)
+[Changes](docs/releases/v0.8.5.md) · [Roadmap in French](docs/feuille-de-route.md)
 
 Use **Settings → Check form** to check whether Windows can access the Riot sign-in form without typing or submitting anything. The client must be in the foreground. See [troubleshooting](native/README.md#experimental-windows-form-filling).
 
 [Guide en français](native/README.fr.md) · [Native application guide](native/README.md) · [Original app and migration](docs/legacy.md)
 
-## League Desk 0.8.4 for Windows x64
+## League Desk 0.8.5 for Windows x64
 
-[Download the portable ZIP](https://github.com/Neruaka/LOL-account-Manager/releases/download/v0.8.4/LeagueDesk-0.8.4-Windows-x64.zip) · [Release notes and SHA-256](https://github.com/Neruaka/LOL-account-Manager/releases/tag/v0.8.4) · [French guide](native/README.fr.md)
+[Download the portable ZIP](https://github.com/Neruaka/LOL-account-Manager/releases/download/v0.8.5/LeagueDesk-0.8.5-Windows-x64.zip) · [Release notes and SHA-256](https://github.com/Neruaka/LOL-account-Manager/releases/tag/v0.8.5) · [French guide](native/README.fr.md)
 
 Extract the archive, keep both executables together and open **league-desk.exe**. Use **Play League.exe** to choose an account before starting Riot Client. The portable builds are unsigned. The screenshots use fictional profiles and results.
 
@@ -41,6 +41,16 @@ Under **Progress → Activity**, choose a calendar cell to inspect games that en
 Streaks and net LP are per profile. The report sums known play time and lists undated results separately. Net LP compares the first and last readings in the period. An unranked reading or a change of UTC year breaks the comparison. No LP change is assigned to an individual game.
 
 ![Example with fictional profiles](native/images/v084-en.png)
+
+## Streamer mode
+
+Enable **Settings → Streamer mode** before sharing your screen. The setting takes effect immediately and is saved in the vault. Profiles become **Account 01**, **Account 02** and so on in vault order. Search by alias or region. The live scout numbers other players.
+
+League Desk hides identities, profile icons, login fields, the API key, the client path and error details. Switching modes clears searches. Turn the mode off while off stream to add or edit an account or copy its credentials.
+
+This only affects League Desk. Ranks, champions, regions, results and text you type into search remain visible. Riot windows and existing clipboard contents are unaffected.
+
+![Example with fictional profiles](native/images/v085-en.png)
 
 ## Progress dashboard
 

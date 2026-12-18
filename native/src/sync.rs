@@ -51,6 +51,15 @@ impl Desk {
         accounts
     }
 
+    // Both profile searches must exclude hidden identifiers, even for partial matches.
+    pub(super) fn profile_search_fields(&self, a: &Account) -> String {
+        if self.data.streamer {
+            self.profile_id(a)
+        } else {
+            format!("{} {}#{}   ·   {}", a.label, a.name, a.tag, a.region)
+        }
+    }
+
     pub fn visible_accounts(&self) -> Vec<&Account> {
         let query = self.search.trim().to_lowercase();
         self.sorted()
@@ -62,7 +71,8 @@ impl Desk {
             })
             .filter(|a| {
                 query.is_empty()
-                    || format!("{} {}#{}   ·   {}", a.label, a.name, a.tag, a.region)
+                    || self
+                        .profile_search_fields(a)
                         .to_lowercase()
                         .contains(&query)
             })
@@ -367,6 +377,33 @@ mod tests {
         ))
         .unwrap();
         let _ = d.tick();
+    }
+
+    #[test]
+    fn streamer_search_and_selection_ignore_private_fields_in_both_languages() {
+        let mut d = fixture();
+        d.data.accounts[0].name = "HiddenPlayer".into();
+        d.data.accounts[0].tag = "DEMO".into();
+        d.data.accounts[0].label = "PrivateLabel".into();
+        d.data.streamer = true;
+        for (english, alias) in [(false, "compte 01"), (true, "account 01")] {
+            d.data.english = english;
+            for query in ["hidden", "demo", "private", "fixture"] {
+                d.search = query.into();
+                assert!(d.visible_accounts().is_empty());
+                d.select_visible(true);
+                assert!(d.checked.is_empty());
+            }
+            for query in [alias, "euw1"] {
+                d.search = query.into();
+                let profiles = d.visible_accounts();
+                assert_eq!(profiles.len(), 1);
+                assert_eq!(profiles[0].id, "0");
+            }
+        }
+        d.data.streamer = false;
+        d.search = "hiddenplayer#demo".into();
+        assert_eq!(d.visible_accounts().len(), 1);
     }
 
     #[test]

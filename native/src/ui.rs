@@ -173,7 +173,7 @@ fn short(s: &str, n: usize) -> String {
         s.into()
     }
 }
-fn title(a: &Account) -> String {
+pub(super) fn title(a: &Account) -> String {
     short(
         if a.label.is_empty() {
             &a.name
@@ -183,7 +183,7 @@ fn title(a: &Account) -> String {
         22,
     )
 }
-fn riot_id(a: &Account) -> String {
+pub(super) fn riot_id(a: &Account) -> String {
     format!(
         "{}#{}   ·   {}",
         short(&a.name, 18),
@@ -223,19 +223,32 @@ fn gradient(start: u32, end: u32, border: u32) -> container::Style {
     }
 }
 impl Desk {
+    fn profile_subtitle(&self, a: &Account) -> String {
+        if self.data.streamer {
+            a.region.clone()
+        } else {
+            self.profile_id(a)
+        }
+    }
     fn avatar(&self, a: &Account) -> El<'static> {
         let (fg, bg) = accent(a);
         let art = a
             .icon_id
             .and_then(|id| self.images.get(&art::Asset::Profile(id)));
-        let face: El<'static> = if let Some(handle) = art {
+        let face: El<'static> = if self.data.streamer {
+            label(self.profile_number(a), 17, fg, true)
+        } else if let Some(handle) = art {
             iced::widget::image(handle.clone())
                 .width(48)
                 .height(48)
                 .into()
         } else {
             label(
-                title(a).chars().take(2).collect::<String>().to_uppercase(),
+                self.profile_name(a)
+                    .chars()
+                    .take(2)
+                    .collect::<String>()
+                    .to_uppercase(),
                 17,
                 fg,
                 true,
@@ -371,7 +384,10 @@ impl Desk {
                 self.l("Vérification sans saisie", "Form check without typing")
                     .to_owned()
             } else {
-                let profile = self.account(&self.picked).map(riot_id).unwrap_or_default();
+                let profile = self
+                    .account(&self.picked)
+                    .map(|a| self.profile_id(a))
+                    .unwrap_or_default();
                 format!("{}  ·  {profile}", self.l("Saisie automatique", "Autofill"))
             };
             body = body.push(
@@ -442,7 +458,7 @@ impl Desk {
             body = body.push(
                 container(
                     row![
-                        container(label(self.tr(note), 14, fg, true)).width(Fill),
+                        container(label(self.notice_text(note, *bad), 14, fg, true)).width(Fill),
                         button(glyph("\u{E711}", 14, fg))
                             .style(button::text)
                             .on_press(Msg::Dismiss)
@@ -542,7 +558,16 @@ impl Desk {
             vertical_space(),
             row![
                 glyph("\u{E72E}", 14, MINT),
-                label(self.l("Coffre-fort Windows", "Windows vault"), 13, HI, true)
+                label(
+                    if self.data.streamer {
+                        self.l("Mode streamer", "Streamer mode")
+                    } else {
+                        self.l("Coffre-fort Windows", "Windows vault")
+                    },
+                    13,
+                    HI,
+                    true
+                )
             ]
             .spacing(7)
             .align_y(Center),
@@ -676,8 +701,8 @@ impl Desk {
         let profile = row![
             self.avatar(a),
             column![
-                h(short(&title(a), 18), 19),
-                label(riot_id(a), 12, SOFT, false)
+                h(short(&self.profile_name(a), 18), 19),
+                label(self.profile_subtitle(a), 12, SOFT, false)
             ]
             .spacing(4)
             .width(Fill),
@@ -795,9 +820,12 @@ impl Desk {
                 ))
                 .width(26),
                 self.avatar(a),
-                column![h(title(a), 16), label(riot_id(a), 12, SOFT, false)]
-                    .spacing(4)
-                    .width(FillPortion(4)),
+                column![
+                    h(self.profile_name(a), 16),
+                    label(self.profile_subtitle(a), 12, SOFT, false)
+                ]
+                .spacing(4)
+                .width(FillPortion(4)),
                 self.badge(a),
                 container(label(
                     self.tr(&rank(a))
@@ -1202,6 +1230,16 @@ impl Desk {
     }
 
     fn editor(&self) -> El<'_> {
+        if self.data.streamer {
+            return tile(column![
+                h(self.l("Mode streamer", "Streamer mode"),20),
+                sub(self.l(
+                    "Pour ajouter ou modifier un compte, désactivez le mode streamer dans les paramètres.",
+                    "Turn off streamer mode in Settings to add or edit an account."
+                )),
+                action(self.l("Retour aux comptes", "Back to accounts"),Msg::Navigate(Page::Home),0)
+            ].spacing(14));
+        }
         let a = &self.draft;
         let new = a.id.is_empty();
         let cancel = Msg::Navigate(if new { Page::Home } else { Page::Details });
@@ -1284,6 +1322,12 @@ impl Desk {
         .into()
     }
     fn copy_row(&self, a: &Account) -> El<'static> {
+        if self.data.streamer {
+            return sub(self.l(
+                "Copie désactivée en mode streamer",
+                "Copying disabled in streamer mode",
+            ));
+        }
         let mut line = row![].spacing(10);
         if !a.username.is_empty() {
             line = line.push(action(
@@ -1343,7 +1387,7 @@ impl Desk {
         let mut summary = column![
             row![
                 self.avatar(a),
-                column![h(title(a), 21), sub(riot_id(a))]
+                column![h(self.profile_name(a), 21), sub(self.profile_subtitle(a))]
                     .width(Fill)
                     .spacing(3),
                 self.status(a),
@@ -1394,12 +1438,12 @@ impl Desk {
                 self.date(&a.last_played)
             )));
         }
-        if !a.username.is_empty() || !a.password.is_empty() {
+        if self.data.streamer || !a.username.is_empty() || !a.password.is_empty() {
             summary = summary.push(self.copy_row(a));
         }
         summary = summary.push(self.remember_option(a));
         if let Some(Err(e)) = self.live.get(&a.id) {
-            summary = summary.push(label(self.tr(e), 14, GOLD, false));
+            summary = summary.push(label(self.live_error(e), 14, GOLD, false));
         }
         column![
             row![
@@ -1463,7 +1507,18 @@ impl Desk {
             ]
             .spacing(10)
             .align_y(Center),
-            row![input(self.l("Clé API","API key"),self.l("Collez votre clé API Riot","Paste your Riot API key"),&p.key,Field::Key,true),action(if self.validating{self.l("Vérification…","Checking…")}else{self.l("Vérifier la clé","Validate key")},Msg::Validate,0)].spacing(12).align_y(iced::Alignment::End),
+            row![
+                if self.data.streamer {
+                    container(sub(self.l("Clé API masquée", "API key hidden"))).width(Fill).into()
+                } else {
+                    input(self.l("Clé API","API key"), self.l("Collez votre clé API Riot","Paste your Riot API key"), &p.key,Field::Key,true)
+                },
+                action(if self.validating {
+                    self.l("Vérification…","Checking…")
+                } else {
+                    self.l("Vérifier la clé","Validate key")
+                },Msg::Validate,0)
+            ].spacing(12).align_y(iced::Alignment::End),
             sub(self.l("Renouvelez la clé de développement toutes les 24 h sur le portail Riot. Copiez-la puis cliquez sur « Coller et activer » pour la vérifier, l’enregistrer et reprendre la synchronisation.","Renew the development key in Riot’s portal every 24 hours. Copy it, then use Paste & activate to verify, save and resume sync.")),
             checkbox(self.l("Ouvrir le portail une fois si Riot refuse la clé enregistrée","Open the portal once when Riot denies the saved key"),p.open_portal).on_toggle(Msg::AutoPortal).size(18).text_size(14),
             sub(self.l("Vérification au démarrage puis toutes les heures. Si la nouvelle clé est refusée, l’ancienne reste enregistrée.","Checks run at startup and hourly. A rejected replacement leaves your saved key unchanged."))
@@ -1559,16 +1614,20 @@ impl Desk {
             .size(18)
             .text_size(15),
             row![
-                input(
-                    self.l(
-                        "Chemin du client Riot  ·  vide pour la détection automatique",
-                        "Riot Client path  ·  leave blank for automatic detection"
-                    ),
-                    path,
-                    &p.path,
-                    Field::Path,
-                    false
-                ),
+                if self.data.streamer {
+                    container(sub(self.l("Chemin du client masqué", "Client path hidden"))).width(Fill).into()
+                } else {
+                    input(
+                        self.l(
+                            "Chemin du client Riot  ·  vide pour la détection automatique",
+                            "Riot Client path  ·  leave blank for automatic detection"
+                        ),
+                        path,
+                        &p.path,
+                        Field::Path,
+                        false
+                    )
+                },
                 container(input(
                     self.l("Intervalle de suivi (s)", "Poll interval (seconds)"),
                     "90",
@@ -1622,6 +1681,14 @@ impl Desk {
                 action(self.l("Enregistrer", "Save settings"), Msg::SaveSettings, 1)
             ]
             .align_y(Center),
+            tile(column![
+                checkbox(self.l("Mode streamer", "Streamer mode"),self.data.streamer)
+                    .on_toggle(Msg::Streamer).size(18).text_size(16),
+                sub(self.l(
+                    "Effet immédiat dans League Desk. Les noms et les champs privés sont masqués, les copies désactivées. Les fenêtres Riot restent visibles.",
+                    "Applies immediately in League Desk. Names and private fields are hidden and copying is disabled. Riot windows remain visible."
+                ))
+            ].spacing(8)),
             tile(keys),
             tile(updates),
             tile(game),
@@ -1644,7 +1711,7 @@ impl Desk {
         let (heading, info, msg, button_name) = if import {
             (self.l("Importer vos anciens comptes ?","Import your previous accounts?").to_string(),self.l("Les profils, identifiants, historiques et paramètres seront copiés dans le coffre-fort chiffré. La base d’origine restera en clair. Une clé enregistrée active les requêtes vers l’API Riot.","This copies your accounts, credentials, history and settings into the encrypted vault. The original database will still contain unencrypted data. A saved key enables Riot API requests."),Msg::Import,self.l("Importer les comptes","Import accounts"))
         } else {
-            (format!("{} {} ?",self.l("Supprimer","Remove"),self.account(&self.selected).map(title).unwrap_or_default()),self.l("Le profil local, ses identifiants et son historique seront définitivement supprimés. Votre compte Riot restera intact.","This permanently removes the local profile, its sign-in details and saved match history. Your Riot account is unaffected."),Msg::ConfirmDelete,self.l("Supprimer le compte","Remove account"))
+            (format!("{} {} ?",self.l("Supprimer","Remove"),self.account(&self.selected).map(|a| self.profile_name(a)).unwrap_or_default()),self.l("Le profil local, ses identifiants et son historique seront définitivement supprimés. Votre compte Riot restera intact.","This permanently removes the local profile, its sign-in details and saved match history. Your Riot account is unaffected."),Msg::ConfirmDelete,self.l("Supprimer le compte","Remove account"))
         };
         tile(
             column![
@@ -1697,7 +1764,7 @@ impl Desk {
             if let Some(until) = self.switch_until {
                 let mut step = column![
                     label(self.l("CHANGEMENT DE COMPTE","SWITCH ACCOUNT"), 12, MINT, true),
-                    h(riot_id(a), 19),
+                    h(self.profile_id(a), 19),
                     sub(self.l("Déconnectez-vous dans le client Riot et fermez League. Gardez le client Riot ouvert. Continuez après la déconnexion.","Sign out in Riot Client and close League. Keep Riot Client open. Continue only after signing out.")),
                     sub(format!("{} · {} s", self.l("Temps restant","Time remaining"), seconds_left(until)))
                 ].spacing(12);
@@ -1732,7 +1799,7 @@ impl Desk {
                             action(self.l("Terminé","Done"), Msg::FinishPick, 1)
                         ]
                         .align_y(Center),
-                        h(riot_id(a), 18),
+                        h(self.profile_id(a), 18),
                         self.copy_row(a),
                         if a.autofill{sub(self.l("Riot vérifie votre identité. Déconnectez-vous avant de choisir un autre compte.","Riot handles account verification. Sign out before choosing a different account."))}else{sub(self.tr(session::hint(session::route(
                             &self.data.remembered_id,

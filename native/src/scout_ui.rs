@@ -162,15 +162,35 @@ impl Desk {
             .into()
     }
 
-    fn live_player(&self, account_id: Option<&str>, p: &LivePlayer, fg: u32) -> El<'static> {
-        let compact = self.compact_scout;
+    fn scout_identity(&self, p: &LivePlayer, number: &mut usize) -> (String, String) {
         let name = if p.is_me {
             self.l("Vous", "You").to_owned()
+        } else if self.data.streamer {
+            if p.bot {
+                self.tr("Bot")
+            } else if !visible(p) {
+                self.tr("Hidden player")
+            } else {
+                *number += 1;
+                format!("{} {number}", self.l("Joueur", "Player"))
+            }
         } else if !visible(p) {
             self.tr(&p.name)
         } else {
             p.name.clone()
         };
+        (short(&name, 20), format!("{} · {name}", p.champion))
+    }
+
+    fn live_player(
+        &self,
+        account_id: Option<&str>,
+        p: &LivePlayer,
+        fg: u32,
+        number: &mut usize,
+    ) -> El<'static> {
+        let compact = self.compact_scout;
+        let (name, note) = self.scout_identity(p, number);
         let color = if p.is_me { MINT } else { HI };
         let champion = label(
             short(&p.champion, 18),
@@ -180,11 +200,11 @@ impl Desk {
         );
         let mut identity = column![champion].spacing(1).width(Fill);
         if !compact {
-            identity = identity.push(label(short(&name, 20), 12, SOFT, false));
+            identity = identity.push(label(name, 12, SOFT, false));
         }
         let mut line = row![
             self.portrait(&p.champion, if compact { 22. } else { 36. }),
-            container(tip(identity, format!("{} · {}", p.champion, name))).width(Fill)
+            container(tip(identity, note)).width(Fill)
         ]
         .spacing(7)
         .align_y(Center);
@@ -265,6 +285,7 @@ impl Desk {
         if !compact && game.teams.iter().filter(|t| t.id.is_some()).count() >= 2 {
             list = list.push(self.team_totals(game));
         }
+        let mut number = 0;
         for team in &game.teams {
             let mine = team.players.iter().any(|p| p.is_me);
             let (fg, bg) = if mine {
@@ -292,7 +313,7 @@ impl Desk {
             }
             let mut rows = column![head.padding([0, 8])].spacing(if compact { 2 } else { 4 });
             for p in &team.players {
-                rows = rows.push(self.live_player(account_id, p, fg));
+                rows = rows.push(self.live_player(account_id, p, fg, &mut number));
             }
             list = list.push(
                 container(rows)
@@ -416,12 +437,17 @@ impl Desk {
         let mut accounts = self.sorted();
         accounts.sort_by_key(|a| !matches!(self.live.get(&a.id), Some(Ok(Some(_)))));
         for a in accounts {
-            let top = row![h(title(a), 16), horizontal_space(), self.status(a)].align_y(Center);
+            let top = row![
+                h(self.profile_name(a), 16),
+                horizontal_space(),
+                self.status(a)
+            ]
+            .align_y(Center);
             match self.live.get(&a.id) {
                 Some(Ok(Some(game))) => page = page.push(top).push(self.roster(game, Some(&a.id))),
                 Some(Err(e)) => {
                     page = page.push(tile(
-                        column![top, label(self.tr(e), 13, GOLD, false)].spacing(6),
+                        column![top, label(self.live_error(e), 13, GOLD, false)].spacing(6),
                     ))
                 }
                 _ if a.puuid.is_empty() && a.live_enabled => {
@@ -458,6 +484,71 @@ impl Desk {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn streamer_masks_scout_rows_tooltips_and_errors_in_both_languages() {
+        let mut desk = crate::create_desk(
+            Store::open(std::path::Path::new(":memory:")).unwrap(),
+            Default::default(),
+            Data::default(),
+            std::sync::mpsc::channel().1,
+        );
+        let other = LivePlayer {
+            name: "canary-name#TEST".into(),
+            public_puuid: Some("canary-puuid".into()),
+            champion: "Ashe".into(),
+            ..Default::default()
+        };
+        for english in [false, true] {
+            desk.data.english = english;
+            desk.data.streamer = true;
+            let mut number = 0;
+            for (p, expected) in [
+                (other.clone(), desk.l("Joueur 1", "Player 1")),
+                (
+                    LivePlayer {
+                        is_me: true,
+                        ..other.clone()
+                    },
+                    desk.l("Vous", "You"),
+                ),
+                (
+                    LivePlayer {
+                        bot: true,
+                        ..other.clone()
+                    },
+                    desk.l("IA", "Bot"),
+                ),
+                (
+                    LivePlayer {
+                        name: "Hidden player".into(),
+                        ..other.clone()
+                    },
+                    desk.l("Joueur masqué", "Hidden player"),
+                ),
+                (
+                    LivePlayer {
+                        name: "canary-second#TEST".into(),
+                        ..other.clone()
+                    },
+                    desk.l("Joueur 2", "Player 2"),
+                ),
+            ] {
+                let (name, tip) = desk.scout_identity(&p, &mut number);
+                assert_eq!(name, expected);
+                assert_eq!(tip, format!("Ashe · {expected}"));
+            }
+            assert!(!desk
+                .live_error("Failure: canary-name#TEST")
+                .contains("canary"));
+            desk.data.streamer = false;
+            assert_eq!(
+                desk.scout_identity(&other, &mut number).0,
+                "canary-name#TEST"
+            );
+        }
+    }
+
     #[test]
     fn public_solo_totals_skip_bots_hidden_and_missing_games() {
         let mut team = LiveTeam::default();

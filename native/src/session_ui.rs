@@ -54,7 +54,7 @@ impl Desk {
                 .unwrap_or_else(|| "—".into());
             summaries = summaries.push(
                 row![
-                    container(h(title(a), 15)).width(Fill),
+                    container(h(self.profile_name(a), 15)).width(Fill),
                     label(
                         format!("{}  ·  {streak}", self.l("Série", "Streak")),
                         14,
@@ -125,7 +125,7 @@ impl Desk {
             let tint = if g.win { MINT } else { ROSE };
             let line = row![
                 label(time.format("%d/%m  %H:%M").to_string(), 13, SOFT, false),
-                container(h(title(a), 14)).width(Fill),
+                container(h(self.profile_name(a), 14)).width(Fill),
                 container(column![
                     label(g.champion.clone(), 14, tint, true),
                     label(self.tr(&g.queue), 12, SOFT, false)

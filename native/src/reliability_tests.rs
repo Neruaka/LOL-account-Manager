@@ -12,6 +12,63 @@ use std::{
 const ID: &str = "canary-profile";
 
 #[test]
+fn saving_streamer_preferences_does_not_apply_hidden_drafts() {
+    let mut d = fixture();
+    d.go(Page::Settings);
+    d.prefs.poll = "60".into();
+    d.prefs.timeout = "20".into();
+    d.prefs.key.clear();
+    d.prefs.path = "canary-unsaved".into();
+    let _ = d.update(Msg::Streamer(true));
+    let _ = d.update(Msg::SaveSettings);
+    let saved = d.store.load().unwrap();
+    assert!(saved.streamer);
+    assert_eq!(saved.poll_seconds, 60);
+    assert_eq!(saved.api_key, "canary-key");
+    assert_eq!(
+        saved.client_path,
+        r"C:\canary-folder\RiotClientServices.exe"
+    );
+}
+
+#[test]
+fn streamer_toggle_clears_inputs_and_keeps_real_identity_in_vault_only() {
+    let mut d = fixture();
+    let legacy: Data = serde_json::from_str("{}").unwrap();
+    assert!(!legacy.streamer);
+    d.search = "canary-name".into();
+    d.picker_query = "canary-label".into();
+    d.champion_query = "canary-tag".into();
+    d.reveal = true;
+    d.notify("canary-name synced.", false);
+    let _ = d.update(Msg::Streamer(true));
+    assert!(d.data.streamer && !d.reveal && d.notice.is_none());
+    assert!(d.search.is_empty() && d.picker_query.is_empty() && d.champion_query.is_empty());
+    let saved = d.store.load().unwrap();
+    assert!(saved.streamer);
+    assert_eq!(saved.accounts[0].name, "canary-name");
+    assert_eq!(saved.accounts[0].password, "canary-password");
+    for (english, alias) in [(false, "Compte 01"), (true, "Account 01")] {
+        d.data.english = english;
+        let a = d.account(ID).unwrap();
+        assert_eq!(d.profile_name(a), alias);
+        for text in [
+            d.profile_id(a),
+            d.notice_text("canary-name synced.", false),
+            d.notice_text("canary-name login", false),
+            d.notice_text("canary-folder", true),
+        ] {
+            assert!(!text.contains("canary"));
+        }
+    }
+    let _ = d.update(Msg::ShowPassword(true));
+    assert!(!d.reveal);
+    let _ = d.update(Msg::Streamer(false));
+    assert_eq!(d.profile_name(d.account(ID).unwrap()), "canary-label");
+    assert!(!d.store.load().unwrap().streamer);
+}
+
+#[test]
 fn switching_session_range_resets_pagination_and_calendar_date() {
     let mut d = fixture();
     let day = chrono::NaiveDate::from_ymd_opt(2026, 1, 1).unwrap();

@@ -237,7 +237,7 @@ impl Desk {
         };
         let best = stats::best(accounts, name, &self.filter);
         let best_text = best
-            .map(|a| short(&title(a), 15))
+            .map(|a| short(&self.profile_name(a), 15))
             .unwrap_or_else(|| "—".into());
         let best_score = best
             .map(|a| {

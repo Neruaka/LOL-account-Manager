@@ -23,15 +23,17 @@ League Desk est un gestionnaire Windows x64 de profils League of Legends personn
 | [0.7.2](docs/releases/v0.7.2.md) | Top 10, KDA, maîtrise, filtres de saison, période et mode, chargement des parties antérieures. |
 | [0.8.0](docs/releases/v0.8.0.md) | Progression sur 7, 30 et 90 jours, objectifs, calendrier, comparatif, sélecteur clavier et scout compact. |
 
-**Référence de reprise** — [v0.8.0](https://github.com/Neruaka/LOL-account-Manager/releases/tag/v0.8.0), commit `d063396`, [PR nº 6](https://github.com/Neruaka/LOL-account-Manager/pull/6). Sur cette version, 75 tests ont réussi en local, dont le test Explorer. GitHub Actions en a exécuté 74 et ignoré un. La migration 0.7.1 → 0.7.2 → 0.8.0 a été essayée avec 18 profils fictifs et 2 160 résultats. **La connexion au client Riot et le suivi d’une partie réelle restent à valider** sur un PC équipé de League.
+**Référence de reprise** — [v0.8.5](docs/releases/v0.8.5.md). La série 0.8.1 à 0.8.5 a été intégrée par étapes. Contrôler les publications sur GitHub. Les essais locaux utilisent 18 profils fictifs et 2 160 résultats dans un coffre isolé. Le suivi d’une partie réelle reste à vérifier.
 
-**0.8.1 · Fiabilité** — Voir le [bilan local](docs/plan-v0.8.1.md) et la [feuille de route](docs/feuille-de-route.md). La série 0.8.1 à 0.8.5 a été validée. La 0.9.x reste à confirmer. Le bilan et les attentes après partie restent en mémoire. Utiliser **Paramètres → Vérifier le formulaire** pour le diagnostic sans saisie. Avec Riot Client Electron installé, le test facultatif `cargo test --locked --release installed_electron_client_is_recognized -- --ignored` vérifie uniquement le fichier signé. Le propriétaire a confirmé la saisie des deux champs. Le clic sur Jouer reste manuel. Le suivi réel reste à vérifier.
+**0.8.1 · Fiabilité** — Voir le [bilan local](docs/plan-v0.8.1.md) et la [feuille de route](docs/feuille-de-route.md). La 0.9.x reste à confirmer. Le bilan et les attentes après partie restent en mémoire. Utiliser **Paramètres → Vérifier le formulaire** pour le diagnostic sans saisie. Avec Riot Client Electron installé, le test facultatif `cargo test --locked --release installed_electron_client_is_recognized -- --ignored` vérifie uniquement le fichier signé. Le propriétaire a confirmé la saisie des deux champs. Le clic sur Jouer reste manuel. Le suivi réel reste à vérifier.
 
 **0.8.2 · Sélecteur par champion** — Dans `picker.rs` et `stats.rs`, garder les faibles volumes visibles après le classement et appliquer les raccourcis à l’ordre affiché.
 
 **0.8.3 · Synchronisation à la carte** — La sélection inclut les comptes cochés hors filtre. Dans `sync.rs`, la pause manuelle bloque uniquement les nouveaux départs et reste indépendante des limites Riot et de la validation de clé.
 
 **0.8.4 · Bilan de session et calendrier interactif** — Le calendrier et le bilan utilisent les dates locales. Voir `progress.rs` pour les règles de calcul et `session_ui.rs` pour le détail par profil.
+
+**0.8.5 · Mode streamer** — Le réglage `Data.streamer` est enregistré dans le coffre, désactivé par défaut pour les anciens coffres. Réutiliser les méthodes de `privacy.rs` pour tout nouvel affichage. Les alias ne remplacent jamais les identités stockées.
 
 ## Carte du code dans `native/src/`
 
@@ -75,7 +77,7 @@ cargo build --locked --release --bins
 - Les binaires par défaut sont `native/target/release/league-desk.exe` et `play-league.exe`. Le second ouvre le sélecteur. Dans le ZIP, il porte le nom `Play League.exe`. Garde les deux ensemble.
 - Pour les essais hors ligne, utilise **En direct → Démo** en 5v5, ARAM, Arène et Swarm. Vérifie les vues modifiées en FR/EN, à 1120 × 740 et 930 × 550, le sélecteur au clavier et le scout redimensionné.
 - Pour les migrations, utilise un coffre isolé et des données fictives. Vérifie la réouverture, les doublons, les profils non classés et les résultats antérieurs aux 100 fiches détaillées. Reproduis les réponses 401, 403, 429 et les pannes réseau sans clé réelle.
-- Les [captures publiées](native/images/) sont versionnées. Le générateur de rendu utilisé pour la 0.8.0 est dans l’archive de reprise locale facultative, hors dépôt. Si tu l’utilises, garde sa copie de travail et ses binaires de test séparés de la version livrée.
+- Les [captures publiées](native/images/) sont versionnées. Les captures des versions 0.8.1 à 0.8.5 ont été obtenues hors dépôt avec des profils fictifs et le moteur Tiny Skia. Le générateur de rendu utilisé pour la 0.8.0 est dans l’archive de reprise locale facultative, hors dépôt. Si tu l’utilises, garde sa copie de travail et ses binaires de test séparés de la version livrée.
 
 ## Comportements à préserver
 
@@ -101,4 +103,4 @@ cargo build --locked --release --bins
 ## Pistes et décisions
 
 - **0.8.1 · Fiabilité** — Périmètre validé. Conserver les tests de file, de fin de partie et de confidentialité dans `sync.rs` et `reliability_tests.rs`. Une cible de rendu reproductible reste à envisager séparément.
-- **0.9.0 · Mobilité et organisation** — Explorer un export chiffré portable sans secrets de connexion, une restauration avec aperçu des doublons, les groupes, les notes et le mode streamer. Envisager un sélecteur par champion avec seuil de parties, un comparatif sur deux comptes et des bilans périodiques.
+- **0.9.x · À confirmer** — Voir la [feuille de route](docs/feuille-de-route.md) pour le transfert portable sans identifiants de connexion, les groupes et notes privées, la comparaison et les bilans périodiques.
