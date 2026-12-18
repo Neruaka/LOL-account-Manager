@@ -142,7 +142,10 @@ fn classify(name: &str) -> Option<Client> {
         Some(Client::LeagueUx)
     } else if name.eq_ignore_ascii_case("LeagueClient.exe") {
         Some(Client::League)
-    } else if name.eq_ignore_ascii_case("RiotClientUx.exe") || name.eq_ignore_ascii_case(CLIENT) {
+    } else if name.eq_ignore_ascii_case("RiotClientUx.exe")
+        || name.eq_ignore_ascii_case("Riot Client.exe")
+        || name.eq_ignore_ascii_case(CLIENT)
+    {
         Some(Client::Riot)
     } else {
         None
@@ -236,6 +239,7 @@ mod tests {
                 Some(Client::League | Client::LeagueUx)
             ));
         }
+        assert!(matches!(classify("Riot Client.exe"), Some(Client::Riot)));
         for name in [
             CLIENT,
             "RiotClientUx.exe",

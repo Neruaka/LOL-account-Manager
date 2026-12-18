@@ -1,12 +1,16 @@
 # League Desk · LoL Account Manager
 
-A Windows desktop manager for your own League of Legends profiles. This repository contains the native Rust application **0.8.0** alongside the original Tauri application. Both use local storage and have separate databases.
+A Windows desktop manager for your own League of Legends profiles. This branch contains the native Rust application **0.8.1** alongside the original Tauri application. Both use local storage and have separate databases.
+
+[Changes](docs/releases/v0.8.1.md) · [Roadmap in French](docs/feuille-de-route.md)
+
+Use **Settings → Check form** to check whether Windows can access the Riot sign-in form without typing or submitting anything. The client must be in the foreground. See [troubleshooting](native/README.md#experimental-windows-form-filling).
 
 [Guide en français](native/README.fr.md) · [Native application guide](native/README.md) · [Original app and migration](docs/legacy.md)
 
-## League Desk 0.8.0 for Windows x64
+## League Desk 0.8.1 for Windows x64
 
-[Download the portable ZIP](https://github.com/Neruaka/LOL-account-Manager/releases/download/v0.8.0/LeagueDesk-0.8.0-Windows-x64.zip) · [Release notes and SHA-256](https://github.com/Neruaka/LOL-account-Manager/releases/tag/v0.8.0) · [French guide](native/README.fr.md)
+[Download the portable ZIP](https://github.com/Neruaka/LOL-account-Manager/releases/download/v0.8.1/LeagueDesk-0.8.1-Windows-x64.zip) · [Release notes and SHA-256](https://github.com/Neruaka/LOL-account-Manager/releases/tag/v0.8.1) · [French guide](native/README.fr.md)
 
 Extract the archive, keep both executables together and open **league-desk.exe**. Use **Play League.exe** to choose an account before starting Riot Client. The portable builds are unsigned. The screenshots use fictional profiles and results.
 
@@ -14,7 +18,7 @@ Extract the archive, keep both executables together and open **league-desk.exe**
 
 ![Accounts dashboard with recent games and ranked profiles](native/images/art-en.png)
 
-[Picker](native/images/picker-en.png) · [Match history](native/images/details-en.png) · [Card colors](native/images/edit-en.png) · [Settings](native/images/settings-en.png)
+[Picker](native/images/picker-en.png) · [Match history](native/images/details-en.png) · [Card colors](native/images/edit-en.png) · [Settings](native/images/settings081-en.png)
 
 ## Progress dashboard
 
@@ -28,7 +32,9 @@ Choose a profile in **Progress**. Set a Solo/Duo goal, switch between 7, 30 and 
 
 Use **Sync all** to refresh every profile in sequence. Sort by rank, win rate, region or last launch. Open **Settings** to enable startup sync or check GitHub for a new release. See the [guide](native/README.md#sync-and-sorting).
 
-![Sync queue with two profiles remaining](native/images/batch-en.png)
+In 0.8.1, **Retry failed** targets only failed refreshes. The session summary includes filtered accounts and distinguishes delayed game results from failures.
+
+![Session summary with two failures on 18 fictional profiles](native/images/sync081-en.png)
 
 ## Statistics across accounts
 
@@ -84,7 +90,7 @@ Create a personal desktop shortcut from **Settings**. When League is open and a 
 | Statistics | Account leaderboard, average division, recorded win rate, champion search, live companion and post-game refresh. |
 | Storage | Windows user-scoped DPAPI encryption for the native SQLite vault. |
 
-League Desk cannot verify or swap the active Riot session. [Riot Client controls PC sign-in and launch](https://support.riotgames.com/en-us/riot/client/riot-client-faq). The form filler is experimental and has not been verified against a live client. [Riot's terms](https://www.riotgames.com/en/terms-of-service) restrict unauthorized automation. No approval from Riot is claimed. Development keys deactivate every 24 hours. [Riot documents personal keys](https://developer.riotgames.com/docs/portal) for private projects. Keep all keys private.
+League Desk cannot verify or swap the active Riot session. [Riot Client controls PC sign-in and launch](https://support.riotgames.com/en-us/riot/client/riot-client-faq). In a local test both fields filled successfully. Click Play manually. [Riot's terms](https://www.riotgames.com/en/terms-of-service) restrict unauthorized automation. No approval from Riot is claimed. Development keys deactivate every 24 hours. [Riot documents personal keys](https://developer.riotgames.com/docs/portal) for private projects. Keep all keys private.
 
 ## Repository map
 

@@ -26,6 +26,10 @@ fn message(s: &str) -> String {
         "Enter the login username and password or switch off autofill." => "Saisissez votre nom d’utilisateur et votre mot de passe ou désactivez la saisie automatique.",
 
         // Launcher, session selection and sign-in
+        "Riot Client was not detected in the foreground. Check the configured installation." => "Client Riot non détecté au premier plan. Vérifiez le chemin de l’installation.",
+        "Riot Client detected. Windows cannot access the sign-in fields." => "Client Riot détecté. Windows ne voit pas les champs de connexion.",
+        "Riot Client detected. The sign-in fields do not support filling. Enter them manually." => "Client Riot détecté. Ces champs nécessitent une saisie manuelle.",
+        "Riot form recognized. Windows reports two writable fields. Nothing was entered." => "Formulaire Riot reconnu. Windows signale deux champs modifiables. Aucune saisie effectuée.",
         "Could not locate the Windows desktop." => "Impossible de localiser le Bureau Windows.",
         "Could not locate League Desk." => "Impossible de localiser League Desk.",
         "A file named League Desk - Play.lnk already exists on your desktop." => "Un fichier nommé League Desk - Play.lnk existe déjà sur votre Bureau.",

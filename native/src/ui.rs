@@ -337,21 +337,19 @@ impl Desk {
         let mut body = column![].width(Fill).height(Fill);
         let main = self.main == Some(id);
         if self.filling.is_some() && (main || self.picker == Some(id)) {
-            let profile = self.account(&self.picked).map(riot_id).unwrap_or_default();
+            let heading = if self.checking_form {
+                self.l("Vérification sans saisie", "Form check without typing")
+                    .to_owned()
+            } else {
+                let profile = self.account(&self.picked).map(riot_id).unwrap_or_default();
+                format!("{}  ·  {profile}", self.l("Saisie automatique", "Autofill"))
+            };
             body = body.push(
                 container(
                     row![
                         container(
                             column![
-                                label(
-                                    format!(
-                                        "{}  ·  {profile}",
-                                        self.l("Saisie automatique", "Autofill")
-                                    ),
-                                    15,
-                                    MINT,
-                                    true
-                                ),
+                                label(heading, 15, MINT, true),
                                 sub(format!(
                                     "{} · {} s",
                                     self.l(
@@ -450,15 +448,6 @@ impl Desk {
             .style(style(if selected { 5 } else { 3 }))
             .on_press(msg)
         };
-        let key = if self.data.api_key.is_empty() {
-            self.l("Clé API absente", "API key missing")
-        } else if self.key_denied {
-            self.l("Accès API refusé", "API access denied")
-        } else if self.keys.accepted {
-            self.l("Clé API vérifiée", "API key verified")
-        } else {
-            self.l("Clé API enregistrée", "API key saved")
-        };
         let menu = column![
             brand(),
             label(
@@ -527,7 +516,12 @@ impl Desk {
             ]
             .spacing(7)
             .align_y(Center),
-            label(key, 13, if self.key_denied { ROSE } else { SOFT }, false),
+            label(
+                self.key_status(),
+                13,
+                if self.key_denied { ROSE } else { SOFT },
+                false
+            ),
             row![
                 action(
                     "FR",
@@ -562,23 +556,39 @@ impl Desk {
             .style(|_| surface(TOP, TOP, 0.))
             .into()
     }
+    fn sync_line(&self, a: &Account) -> El<'static> {
+        use sync::Status::*;
+        let (caption, color) = match self.sync_status(&a.id) {
+            Idle => (self.l("Aucune demande", "Not requested"), SOFT),
+            Queued => (self.l("En file", "Queued"), BLUE),
+            Running => (self.l("En cours…", "Syncing…"), BLUE),
+            Paused => (self.l("Suspendue", "Paused"), GOLD),
+            Success => (self.l("Réussie", "Successful"), MINT),
+            Failed => (self.l("Échec", "Failed"), ROSE),
+            Waiting => (self.l("Résultat attendu", "Waiting for result"), GOLD),
+            Missing => (self.l("Résultat indisponible", "Result unavailable"), GOLD),
+        };
+        row![
+            label(
+                self.l("Synchro de session", "Session sync"),
+                12,
+                SOFT,
+                false
+            ),
+            horizontal_space(),
+            label(caption, 13, color, true)
+        ]
+        .spacing(4)
+        .align_y(Center)
+        .into()
+    }
+
     fn status(&self, a: &Account) -> El<'static> {
-        if self.syncing.contains(&a.id) {
-            return chip(
-                if self.active_sync.as_deref() == Some(a.id.as_str()) {
-                    self.l("Synchro…", "Syncing…")
-                } else {
-                    self.l("En attente", "Queued")
-                },
-                BLUE,
-                0x20324D,
-            );
-        }
         if self.key_denied && a.live_enabled {
             return chip(self.l("Accès refusé", "No access"), ROSE, 0x3B202D);
         }
         if !a.live_enabled {
-            return chip(self.l("En pause", "Paused"), SOFT, BORDER);
+            return chip(self.l("Suivi désactivé", "Tracking off"), SOFT, BORDER);
         }
         match self.live.get(&a.id) {
             Some(Ok(Some(_))) => chip(self.l("En partie", "In game"), MINT, SEA),
@@ -669,6 +679,7 @@ impl Desk {
             profile,
             rating,
             performance,
+            self.sync_line(a),
             row![
                 action(self.l("Détails", "View"), Msg::Details(id.clone()), 0),
                 horizontal_space(),
@@ -824,6 +835,8 @@ impl Desk {
             let wait = riot::sync_wait();
             let caption = if wait > 0 {
                 format!("{} {wait} s", self.l("Reprise dans", "Resuming in"))
+            } else if self.syncing.is_subset(&self.older) {
+                self.l("Parties précédentes", "Earlier games").into()
             } else {
                 self.l("Synchronisation", "Sync in progress").into()
             };
@@ -846,6 +859,66 @@ impl Desk {
             .into()
         };
         tools.push(horizontal_space()).push(sync).into()
+    }
+
+    fn sync_summary(&self) -> Option<El<'static>> {
+        use sync::Status::*;
+        // The session summary and Retry failed both include profiles hidden by search.
+        let states: Vec<_> = self
+            .data
+            .accounts
+            .iter()
+            .map(|a| self.sync_status(&a.id))
+            .collect();
+        let mut totals = Vec::new();
+        for (state, caption) in [
+            (Success, self.l("Réussites", "Successful")),
+            (Failed, self.l("Échecs", "Failed")),
+            (Running, self.l("En cours", "Running")),
+            (Queued, self.l("En file", "Queued")),
+            (Paused, self.l("En pause", "Paused")),
+            (Waiting, self.l("Résultat attendu", "Waiting for result")),
+            (
+                Missing,
+                self.l("Résultat indisponible", "Result unavailable"),
+            ),
+        ] {
+            let count = states.iter().filter(|&&s| s == state).count();
+            if count > 0 {
+                totals.push(format!("{caption}  {count}"));
+            }
+        }
+        if totals.is_empty() {
+            return None;
+        }
+        let mut summary = row![column![
+            h(
+                self.l(
+                    "Bilan de session · tous les comptes",
+                    "Session summary · all accounts"
+                ),
+                14
+            ),
+            sub(totals.join("   ·   ")),
+        ]
+        .width(Fill)
+        .spacing(4)]
+        .spacing(12)
+        .align_y(Center);
+        if states.contains(&Failed) && !self.key_denied && !self.data.api_key.is_empty() {
+            summary = summary.push(action(
+                self.l("Relancer les échecs", "Retry failed"),
+                Msg::RetryFailed,
+                1,
+            ));
+        }
+        Some(
+            container(summary)
+                .width(Fill)
+                .padding([10, 14])
+                .style(|_| surface(PANEL, BORDER, 10.))
+                .into(),
+        )
     }
 
     fn home(&self) -> El<'_> {
@@ -877,6 +950,9 @@ impl Desk {
         let mut list = column![head].spacing(16);
         if count > 0 {
             list = list.push(self.account_tools());
+            if let Some(summary) = self.sync_summary() {
+                list = list.push(summary);
+            }
         }
         if self.key_denied {
             list = list.push(tile(
@@ -1176,7 +1252,8 @@ impl Desk {
                 .spacing(5)
                 .width(Fill)
             ]
-            .spacing(20)
+            .spacing(20),
+            self.sync_line(a)
         ]
         .spacing(20);
         if !a.last_played.is_empty() {
@@ -1212,10 +1289,14 @@ impl Desk {
             row![
                 h(self.l("Historique des parties", "Match history"), 22),
                 horizontal_space(),
-                self.older_button(a),
+                if self.older.contains(&a.id) && self.syncing.contains(&a.id) {
+                    chip(self.l("Parties précédentes…", "Loading earlier games…"), BLUE, 0x20324D)
+                } else {
+                    self.older_button(a)
+                },
                 horizontal_space().width(8),
                 action(
-                    if self.syncing.contains(&a.id) {
+                    if self.syncing.contains(&a.id) && !self.older.contains(&a.id) {
                         self.l("Synchro…", "Syncing…")
                     } else {
                         self.l("Synchroniser", "Sync now")
@@ -1236,19 +1317,21 @@ impl Desk {
     }
     fn settings(&self) -> El<'_> {
         let p = &self.prefs;
-        let status = if self.validating {
-            self.l("Vérification…", "Checking…")
-        } else if self.key_denied {
-            self.l("Accès refusé", "Access denied")
-        } else if self.keys.accepted {
-            self.l("Vérifiée", "Verified")
-        } else if self.data.api_key.is_empty() {
-            self.l("Sans clé", "No key")
-        } else {
-            self.l("Enregistrée", "Saved")
-        };
-        let keys=column![
-            row![h(self.l("API Riot","Riot API"),19),chip(status,if self.key_denied{ROSE}else{BLUE},BORDER),horizontal_space(),action(self.l("Portail développeur","Open developer portal"),Msg::Portal,0),action(self.l("Coller et activer","Paste & activate"),Msg::PasteKey,1)].spacing(10).align_y(Center),
+        let keys = column![
+            row![
+                h(self.l("API Riot", "Riot API"), 19),
+                horizontal_space(),
+                action(self.l("Portail développeur", "Open developer portal"), Msg::Portal, 0),
+                action(self.l("Coller et activer", "Paste & activate"), Msg::PasteKey, 1),
+            ]
+            .spacing(10)
+            .align_y(Center),
+            row![
+                chip(self.key_status(), if self.key_denied { ROSE } else { BLUE }, BORDER),
+                container(sub(self.key_checked())).width(Fill)
+            ]
+            .spacing(10)
+            .align_y(Center),
             row![input(self.l("Clé API","API key"),self.l("Collez votre clé API Riot","Paste your Riot API key"),&p.key,Field::Key,true),action(if self.validating{self.l("Vérification…","Checking…")}else{self.l("Vérifier la clé","Validate key")},Msg::Validate,0)].spacing(12).align_y(iced::Alignment::End),
             sub(self.l("Renouvelez la clé de développement toutes les 24 h sur le portail Riot. Copiez-la puis cliquez sur « Coller et activer » pour la vérifier, l’enregistrer et reprendre la synchronisation.","Renew the development key in Riot’s portal every 24 hours. Copy it, then use Paste & activate to verify, save and resume sync.")),
             checkbox(self.l("Ouvrir le portail une fois si Riot refuse la clé enregistrée","Open the portal once when Riot denies the saved key"),p.open_portal).on_toggle(Msg::AutoPortal).size(18).text_size(14),
@@ -1300,6 +1383,30 @@ impl Desk {
             ]
             .spacing(16)
             .align_y(Center),
+            row![
+                container(action(
+                    self.l("Vérifier le formulaire", "Check form"),
+                    Msg::CheckForm,
+                    0
+                ))
+                .width(190),
+                container(sub(self.l(
+                    "Cliquez puis placez le formulaire Riot au premier plan. Le contrôle ne saisit rien et ne lance aucune connexion.",
+                    "Click, then bring the Riot sign-in form to the front. This check enters no text and does not sign you in."
+                )))
+                .width(Fill)
+            ]
+            .spacing(16)
+            .align_y(Center),
+            if let Some(result) = self.form_result {
+                let (message, color) = match result {
+                    Ok(message) => (message, MINT),
+                    Err(message) => (message, GOLD),
+                };
+                container(label(self.tr(message), 14, color, true))
+            } else {
+                container(vertical_space().height(0))
+            },
             checkbox(
                 self.l(
                     "Afficher le sélecteur de comptes au démarrage de League",
@@ -1368,6 +1475,15 @@ impl Desk {
             update,
         ]
         .align_y(Center);
+        let diagnostic = column![
+            h(self.l("Diagnostic local", "Local diagnostics"), 18),
+            sub(self.l(
+                "Aucun identifiant ni secret dans ce bilan. Aucun envoi automatique.",
+                "This summary excludes identifiers and secrets. Nothing is sent automatically."
+            )),
+            label(self.diagnostic(), 14, HI, false),
+        ]
+        .spacing(10);
         let mut page = column![
             row![
                 h(self.l("Paramètres", "Settings"), 28),
@@ -1377,7 +1493,8 @@ impl Desk {
             .align_y(Center),
             tile(keys),
             tile(updates),
-            tile(game)
+            tile(game),
+            tile(diagnostic)
         ]
         .spacing(16);
         if self.data.accounts.is_empty() && self.legacy.is_file() {
