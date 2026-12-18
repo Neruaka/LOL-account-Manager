@@ -25,6 +25,8 @@ League Desk est un gestionnaire Windows x64 de profils League of Legends personn
 
 **Référence de reprise** — [v0.8.0](https://github.com/Neruaka/LOL-account-Manager/releases/tag/v0.8.0), commit `d063396`, [PR nº 6](https://github.com/Neruaka/LOL-account-Manager/pull/6). Sur cette version, 75 tests ont réussi en local, dont le test Explorer. GitHub Actions en a exécuté 74 et ignoré un. La migration 0.7.1 → 0.7.2 → 0.8.0 a été essayée avec 18 profils fictifs et 2 160 résultats. **La connexion au client Riot et le suivi d’une partie réelle restent à valider** sur un PC équipé de League.
 
+**0.8.1 · Fiabilité** — Voir le [bilan local](docs/plan-v0.8.1.md) et la [feuille de route](docs/feuille-de-route.md). La série 0.8.1 à 0.8.5 a été validée. La 0.9.x reste à confirmer. Le bilan et les attentes après partie restent en mémoire. Utiliser **Paramètres → Vérifier le formulaire** pour le diagnostic sans saisie. Avec Riot Client Electron installé, le test facultatif `cargo test --locked --release installed_electron_client_is_recognized -- --ignored` vérifie uniquement le fichier signé. Le propriétaire a confirmé la saisie des deux champs. Le clic sur Jouer reste manuel. Le suivi réel reste à vérifier.
+
 ## Carte du code dans `native/src/`
 
 | Fichiers | Responsabilité |
@@ -33,7 +35,7 @@ League Desk est un gestionnaire Windows x64 de profils League of Legends personn
 | `ui.rs`, `lang.rs`, `art.rs` | Vues, libellés, portraits, sorts, emblèmes, cache et affichage hors ligne. |
 | `bin/play-league.rs`, `picker.rs`, `launcher.rs`, `session.rs`, `shortcut.rs`, `tray.rs` | Lancement, sélection, raccourcis clavier, changement de profil et zone de notification. |
 | `autofill.rs`, `trusted_client.rs`, `clip.rs` | Saisie facultative, contrôle du client cible et presse-papiers. |
-| `sync.rs`, `keys.rs`, `riot.rs` | File de tâches, validation de la clé, appels réseau, historique et vérification des versions. |
+| `sync.rs`, `postgame.rs`, `keys.rs`, `riot.rs` | File, bilan et attentes après partie, validation de la clé, appels réseau, historique et vérification des versions. |
 | `stats.rs`, `champion_ui.rs`, `progress.rs`, `dashboard.rs` | Agrégats, filtres, maîtrise, objectifs et évolution des PL. |
 | `scout.rs`, `scout_ui.rs`, `recent.rs` | Équipes, mode compact et résultats publics à la demande. |
 
@@ -90,7 +92,7 @@ cargo build --locked --release --bins
 - **Déclencheur de publication** — [Le workflow Windows](.github/workflows/release.yml) réagit aux changements de `docs/releases/v*.md` sur `main` et au lancement manuel sur `main`. Évite de modifier les anciennes notes pour une simple correction documentaire.
 - Après une fusion de version demandée, surveille GitHub Actions. Vérifie que le tag cible le commit de fusion et que la release contient le ZIP x64 et son fichier `.sha256`. Compare le SHA-256 du téléchargement, ouvre l’archive et vérifie les deux exécutables, les guides et les images. Rapporte les liens, les tests et les limites observées.
 
-## Pistes discutées, à confirmer
+## Pistes et décisions
 
-- **0.8.1 · Fiabilité** — Tester avec le client réel si disponible. Afficher l’état de chaque profil et relancer uniquement les échecs. Gérer le délai de disponibilité des résultats après une partie avec tentatives bornées. Prévoir un diagnostic expurgé, une indication de validité de clé et des mesures CPU/mémoire. Étudier une cible de rendu reproductible.
+- **0.8.1 · Fiabilité** — Périmètre validé. Conserver les tests de file, de fin de partie et de confidentialité dans `sync.rs` et `reliability_tests.rs`. Une cible de rendu reproductible reste à envisager séparément.
 - **0.9.0 · Mobilité et organisation** — Explorer un export chiffré portable sans secrets de connexion, une restauration avec aperçu des doublons, les groupes, les notes et le mode streamer. Envisager un sélecteur par champion avec seuil de parties, un comparatif sur deux comptes et des bilans périodiques.

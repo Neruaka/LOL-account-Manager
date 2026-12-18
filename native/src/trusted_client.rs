@@ -56,9 +56,17 @@ fn expected_location(image: &Path, services: &Path) -> bool {
     [
         base.join("UX").join("RiotClientUx.exe"),
         base.join("RiotClientUx.exe"),
+        base.join("RiotClientElectron").join("Riot Client.exe"),
     ]
     .iter()
-    .any(|p| p.as_os_str().eq_ignore_ascii_case(image.as_os_str()))
+    // Riot metadata can use '/' where Windows reports '\\'.
+    .any(|p| {
+        p.components()
+            .map(|c| c.as_os_str().to_ascii_lowercase())
+            .eq(image
+                .components()
+                .map(|c| c.as_os_str().to_ascii_lowercase()))
+    })
 }
 
 fn is_publisher(name: &str) -> bool {
@@ -213,13 +221,38 @@ mod tests {
             Path::new(r"D:\Games\Riot Client\UX\RiotClientUx.exe"),
             path
         ));
+        assert!(expected_location(
+            Path::new(r"D:\Games\Riot Client\RiotClientElectron\Riot Client.exe"),
+            path
+        ));
+        assert!(expected_location(
+            Path::new(r"D:\Games\Riot Client\RiotClientElectron\Riot Client.exe"),
+            Path::new("D:/Games/Riot Client/RiotClientServices.exe")
+        ));
         for file in [
+            r"D:\Games\Riot Client\Riot Client.exe",
+            r"D:\Games\Riot Client\RiotClientElectron\RiotClientServices.exe",
+            r"E:\Games\Riot Client\RiotClientElectron\Riot Client.exe",
             r"D:\Games\Riot Client\UX\Other.exe",
             r"E:\Games\Riot Client\UX\RiotClientUx.exe",
             r"C:\Temp\RiotClientUx.exe",
         ] {
             assert!(!expected_location(Path::new(file), path));
         }
+    }
+    #[test]
+    #[ignore = "requires an installed Riot Electron client, no launch or sign-in"]
+    fn installed_electron_client_is_recognized() {
+        let path = crate::launcher::discover().expect("Client installation required");
+        let services = Path::new(&path);
+        let image = services
+            .parent()
+            .unwrap()
+            .join("RiotClientElectron")
+            .join("Riot Client.exe");
+        let file = File::open(&image).expect("Electron client required");
+        assert!(expected_location(&image, services));
+        assert!(signed_by_riot(&image, &file));
     }
     #[test]
     fn our_test_executable_is_not_a_signed_riot_client() {

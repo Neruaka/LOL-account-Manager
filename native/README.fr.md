@@ -1,10 +1,10 @@
-# League Desk 0.8.0 pour Windows
+# League Desk 0.8.1 pour Windows
 
 [Guide technique en anglais](README.md)
 
 ## Aperçu
 
-[Télécharger pour Windows x64](https://github.com/Neruaka/LOL-account-Manager/releases/download/v0.8.0/LeagueDesk-0.8.0-Windows-x64.zip) · [Notes de version](https://github.com/Neruaka/LOL-account-Manager/releases/tag/v0.8.0) · [Sélecteur](images/picker-art.png) · [Personnalisation](images/edit.png) · [Paramètres](images/settings.png)
+[Télécharger pour Windows x64](https://github.com/Neruaka/LOL-account-Manager/releases/download/v0.8.1/LeagueDesk-0.8.1-Windows-x64.zip) · [Notes de version](https://github.com/Neruaka/LOL-account-Manager/releases/tag/v0.8.1) · [Sélecteur](images/picker-art.png) · [Personnalisation](images/edit.png) · [Paramètres](images/settings081.png)
 
 ![Tableau de bord avec quatre profils fictifs](images/art.png)
 
@@ -55,13 +55,19 @@ La recherche agit au fil de la frappe. Le choix du profil conserve les réglages
 
 Dans **Comptes**, clique sur **Tout synchroniser**. Tous les profils rejoignent la file, même si la recherche en masque certains. Chaque compte est traité à son tour. Une nouvelle demande pour un profil déjà en attente ne crée pas de doublon. Le compteur affiche les profils restants et, si Riot impose une pause, le délai de reprise. La carte affiche la dernière synchronisation réussie. Quitter complètement l’application interrompt la file.
 
-![Synchronisation des comptes par rang](images/batch.png)
+Le bilan de session compte tous les profils concernés, y compris ceux masqués par la recherche. **Relancer les échecs** remet uniquement les actualisations en échec dans la file. Le suivi en direct, les parties précédentes et la dernière synchronisation réussie restent distincts. Le bilan disparaît à la fermeture complète.
+
+![Deux échecs sur 18 comptes fictifs](images/sync081.png)
+
+Après une fin de partie détectée, League Desk vérifie l’historique même si un sondage a échoué entre-temps. Si la fiche attendue manque, il attend 30, puis 60, puis 120 secondes après chaque réponse avant de réessayer. Les limites Riot peuvent prolonger ces délais. Sans identifiant exploitable, il n’effectue qu’une vérification. **Résultat indisponible** signifie que la partie n’a pas pu être confirmée. Réessaie dans **Détails → Synchroniser**. En cas d’échec réseau, utilise **Relancer les échecs**.
 
 - **Favoris** reprend l’ordre habituel. **Rang** classe par division Solo/Duo puis PL. **Taux de victoire** utilise toutes les parties enregistrées du compte. **Région** regroupe les serveurs et **Récents** utilise les lancements enregistrés sur ce PC. Ces tris ne modifient pas les raccourcis du sélecteur.
 - Dans **Paramètres**, coche **Synchroniser tous les comptes au démarrage de League Desk** et enregistre pour automatiser la première passe avec ta clé Riot. L’option est désactivée par défaut.
 - **Vérifier sur GitHub** compare la version locale à la dernière version stable publiée. Ouvre la page proposée si une mise à jour existe. Le téléchargement et l’installation restent manuels. La vérification ne transmet ni identifiants Riot ni clé API à GitHub.
 
-![Paramètres de synchronisation et de mise à jour](images/settings.png)
+**Paramètres** affiche le dernier contrôle réussi de la clé enregistrée pendant cette session. Une clé testée en aperçu ne remplace pas cette indication. Le **Diagnostic local** affiche la version, les compteurs et le délai Riot, sans identifiant ni erreur brute. Aucune transmission automatique.
+
+![Vérification du formulaire et diagnostic local](images/settings081.png)
 
 ## Statistiques et champions
 
@@ -103,7 +109,7 @@ Le gestionnaire reprend l’historique local et les parties importées. Chaque s
 - Au démarrage et après la synchronisation, les [images publiques de Riot](https://developer.riotgames.com/docs/lol#data-dragon) peuvent être téléchargées en arrière-plan, sans clé API ni identifiants de connexion. Les emblèmes proviennent de [l’archive officielle de League](https://static.developer.riotgames.com/docs/lol/ranked-emblems-latest.zip). Les images sont conservées hors du coffre, dans `%LOCALAPPDATA%\LeagueDesk\art`. Après 30 jours, le gestionnaire tente de les renouveler au prochain chargement. Supprimer un profil conserve ces images partagées. Tu peux vider ce dossier après avoir quitté l’application.
 - Sans réseau, le gestionnaire affiche les images disponibles, les initiales ou un symbole générique. Redémarre pour relancer un téléchargement qui a échoué.
 
-La limite de téléchargement de l’archive des rangs est de 96 Mio. Seules les images de rang sont retenues et les dix emblèmes réduits sont mis en cache dès le premier chargement. Les limites de taille des fichiers individuels restent en place. Les essais visuels utilisent des profils fictifs et le moteur de rendu de l’application. La connexion à Riot reste à confirmer sur un PC équipé du client.
+La limite de téléchargement de l’archive des rangs est de 96 Mio. Seules les images de rang sont retenues et les dix emblèmes réduits sont mis en cache dès le premier chargement. Les limites de taille des fichiers individuels restent en place. Les essais visuels utilisent des profils fictifs et le moteur de rendu de l’application. La connexion complète reste à confirmer.
 
 ![Historique de parties fictives](images/details-art.png)
 
@@ -144,6 +150,11 @@ Pour un autre profil, déconnecte le compte précédent si nécessaire. Tu peux 
 
 ## Remplissage du formulaire Riot (expérimental)
 
+**Si les deux champs restent vides**, ouvre l’écran de connexion de Riot Client. Clique sur **Paramètres → Vérifier le formulaire**, puis remets cette fenêtre Riot au premier plan. Reviens dans Paramètres pour lire le résultat sous le bouton. Ce test n’utilise aucun identifiant, ne saisit rien et ne clique pas sur le bouton de connexion.
+
+- Si le client reste introuvable, laisse le chemin vide pour la détection automatique ou indique le fichier `RiotClientServices.exe` de la bonne installation. Les interfaces Electron et RiotClientUx sont reconnues sous réserve des vérifications Windows.
+- Si Windows ne voit pas deux champs compatibles, utilise la connexion manuelle. Si le test réussit, vérifie que la saisie est activée dans le profil. Le test vérifie les propriétés des champs, sans confirmer une connexion réelle.
+
 Les deux options sont désactivées par défaut, y compris pour les comptes importés. Cette intégration Windows est indépendante de Riot. [Les conditions de Riot](https://www.riotgames.com/en/terms-of-service) interdisent les programmes d’automatisation non autorisés. Aucune approbation de cette fonctionnalité par Riot n’a été établie.
 
 1. Dans **Détails → Modifier**, renseigne le nom de connexion et le mot de passe de ton compte. Le nom de connexion peut différer du Riot ID.
@@ -154,7 +165,7 @@ Les deux options sont désactivées par défaut, y compris pour les comptes impo
 
 League Desk vérifie l’emplacement de l’exécutable, sa signature Windows, l’éditeur et les champs accessibles du client. L’application interrompt l’opération si les contrôles ne sont pas concluants. Un changement de version ou de langue peut empêcher la détection. Utilise alors le mode manuel. Aucun fichier de session, aucune frappe globale et aucun presse-papiers ne sont utilisés par le remplissage automatique. La déconnexion, le CAPTCHA et la double authentification restent manuels.
 
-Les tests locaux utilisent des formulaires simulés. La compatibilité avec une installation réelle de Riot Client reste à confirmer.
+Les tests locaux utilisent des formulaires simulés. Un essai utilisateur avec le client Electron a confirmé le remplissage des deux champs. Clique toi-même sur Jouer après avoir vérifié le compte actif.
 
 ## Remplacer la clé API
 

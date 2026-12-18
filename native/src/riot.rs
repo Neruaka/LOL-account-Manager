@@ -80,6 +80,33 @@ impl Limit {
     }
 }
 
+fn request_failure(
+    status: StatusCode,
+    retry_after: Option<&HeaderValue>,
+    limits: &Mutex<Limit>,
+    now: Instant,
+) -> String {
+    match status {
+        StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => DENIED.into(),
+        StatusCode::TOO_MANY_REQUESTS => {
+            let seconds = retry_after
+                .and_then(|v| v.to_str().ok()?.parse::<u64>().ok())
+                .unwrap_or(120)
+                .clamp(1, 86_400);
+            let delay = Duration::from_secs(seconds);
+            let Ok(mut limit) = limits.lock() else {
+                return "Rate limiter unavailable.".into();
+            };
+            limit.pause = limit.pause.max(Some(now + delay));
+            cooldown(limit.blocked_for(now))
+        }
+        _ => format!(
+            "Riot service returned HTTP {}. Try again later.",
+            status.as_u16()
+        ),
+    }
+}
+
 fn cooldown(delay: Duration) -> String {
     format!(
         "Riot request limit reached. Retry in {} s.",
@@ -191,22 +218,11 @@ impl Api {
                 .map(Some)
                 .map_err(|_| "Riot returned data in an unexpected format.".into()),
             StatusCode::NOT_FOUND => Ok(None),
-            StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => Err(DENIED.into()),
-            StatusCode::TOO_MANY_REQUESTS => {
-                let seconds = response
-                    .headers()
-                    .get("Retry-After")
-                    .and_then(|v| v.to_str().ok()?.parse::<u64>().ok())
-                    .unwrap_or(120)
-                    .clamp(1, 86_400);
-                let delay = Duration::from_secs(seconds);
-                let mut limit = LIMIT.lock().map_err(|_| "Rate limiter unavailable.")?;
-                limit.pause = limit.pause.max(Some(Instant::now() + delay));
-                Err(cooldown(delay))
-            }
-            status => Err(format!(
-                "Riot service returned HTTP {}. Try again later.",
-                status.as_u16()
+            status => Err(request_failure(
+                status,
+                response.headers().get("Retry-After"),
+                &LIMIT,
+                Instant::now(),
             )),
         }
     }
@@ -918,6 +934,32 @@ mod tests {
         assert_eq!(Routes::new("NA1").unwrap().regional, "americas");
         assert!(Routes::new("euw1.example.org/").is_err());
         assert!(validate(" ", "na1").is_err());
+    }
+
+    #[test]
+    fn simulated_access_errors_and_retry_headers() {
+        let limits = Mutex::new(Limit::default());
+        let now = Instant::now();
+        for code in [StatusCode::UNAUTHORIZED, StatusCode::FORBIDDEN] {
+            assert_eq!(request_failure(code, None, &limits, now), DENIED);
+        }
+        assert_eq!(limits.lock().unwrap().blocked_for(now), Duration::ZERO);
+        for (header, expected) in [
+            (Some("9"), 9),
+            (Some("1"), 9),
+            (None, 120),
+            (Some("invalid"), 120),
+        ] {
+            let value = header.map(HeaderValue::from_static);
+            let delay = Duration::from_secs(expected);
+            assert_eq!(
+                request_failure(StatusCode::TOO_MANY_REQUESTS, value.as_ref(), &limits, now),
+                cooldown(delay)
+            );
+            let mut l = limits.lock().unwrap();
+            assert!(l.reserve(now + delay - Duration::from_millis(1)).is_err());
+            assert_eq!(l.reserve(now + delay), Ok(Duration::ZERO));
+        }
     }
 
     #[test]

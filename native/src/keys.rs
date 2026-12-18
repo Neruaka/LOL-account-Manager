@@ -1,6 +1,8 @@
 //! Key lifecycle. Riot issues keys on its own portal. A new candidate never
 //! replaces a working key until the platform status request succeeds.
-use super::{launcher, riot, Desk, Msg, ResultMsg};
+use super::{launcher, riot, Desk, ResultMsg};
+#[cfg(test)]
+use crate::Msg;
 use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -15,6 +17,9 @@ pub struct Checks {
     pub generation: u64,
     next: Instant,
     pub accepted: bool,
+    last_success: Option<chrono::DateTime<chrono::Local>>,
+    unavailable: bool,
+    checking_saved: bool,
     pub pending: Option<Purpose>,
 }
 
@@ -25,13 +30,16 @@ impl Checks {
             generation: 0,
             next: now,
             accepted: false,
+            last_success: None,
+            unavailable: false,
+            checking_saved: false,
             pending: None,
         }
     }
     pub fn due(&self, now: Instant) -> bool {
         self.pending.is_none() && now >= self.next
     }
-    fn begin(&mut self, purpose: Purpose) -> u64 {
+    pub(super) fn begin(&mut self, purpose: Purpose) -> u64 {
         self.ticket += 1;
         self.pending = Some(purpose);
         self.ticket
@@ -49,6 +57,10 @@ impl Checks {
     }
     fn schedule(&mut self, now: Instant, ok: bool) {
         self.accepted = ok;
+        self.unavailable = !ok;
+        if ok {
+            self.last_success = Some(chrono::Local::now());
+        }
         self.next = now + Duration::from_secs(if ok { 3600 } else { 300 });
     }
 }
@@ -62,6 +74,87 @@ pub fn looks_like_key(value: &str) -> bool {
 }
 
 impl Desk {
+    pub fn key_status(&self) -> &'static str {
+        if self.data.api_key.is_empty() {
+            self.l("Clé absente", "No key")
+        } else if self.keys.pending.is_some() && self.keys.checking_saved {
+            self.l("Vérification clé…", "Checking key…")
+        } else if self.key_denied {
+            self.l("Accès refusé", "Access denied")
+        } else if self.keys.unavailable {
+            self.l("Clé · test indisponible", "Key check unavailable")
+        } else if self.keys.accepted {
+            self.l("Clé vérifiée", "Key verified")
+        } else {
+            self.l("Clé enregistrée", "Key saved")
+        }
+    }
+    pub fn key_checked(&self) -> String {
+        match self.keys.last_success {
+            Some(date) => format!(
+                "{} · {}",
+                self.l("Dernier contrôle réussi", "Last successful check"),
+                date.format(if self.data.english {
+                    "%Y-%m-%d %H:%M"
+                } else {
+                    "%d/%m/%Y %H:%M"
+                })
+            ),
+            None => self
+                .l(
+                    "Aucun contrôle réussi cette session",
+                    "No successful check this session",
+                )
+                .into(),
+        }
+    }
+    pub fn diagnostic(&self) -> String {
+        use crate::sync::Status::*;
+        let states: Vec<_> = self
+            .data
+            .accounts
+            .iter()
+            .map(|a| self.sync_status(&a.id))
+            .collect();
+        let count = |status| states.iter().filter(|&&s| s == status).count();
+        let mut lines = vec![format!(
+            "League Desk {} · {} · {} {} s",
+            env!("CARGO_PKG_VERSION"),
+            self.key_status(),
+            self.l("Délai Riot", "Riot cooldown"),
+            riot::sync_wait()
+        )];
+        for group in [
+            [
+                (Queued, self.l("En file", "Queued")),
+                (Running, self.l("En cours", "Running")),
+                (Paused, self.l("En pause", "Paused")),
+                (Failed, self.l("Échecs", "Failed")),
+            ],
+            [
+                (Success, self.l("Réussites", "Successful")),
+                (Waiting, self.l("Résultats attendus", "Awaiting results")),
+                (Missing, self.l("Indisponibles", "Unavailable")),
+                (Idle, self.l("Sans demande", "Idle")),
+            ],
+        ] {
+            lines.push(
+                group
+                    .iter()
+                    .map(|&(s, label)| format!("{label} {}", count(s)))
+                    .collect::<Vec<_>>()
+                    .join("   ·   "),
+            );
+        }
+        lines.push(format!(
+            "{} {}   ·   {} {}",
+            self.l("Erreurs du direct", "Live errors"),
+            self.live.values().filter(|v| v.is_err()).count(),
+            self.l("Pages d’historique en attente", "Pending history pages"),
+            self.older.len()
+        ));
+        lines.join("\n")
+    }
     pub fn cancel_check(&mut self) {
         self.keys.cancel();
         self.validating = false;
@@ -72,6 +165,7 @@ impl Desk {
             self.notify("Enter a key or open the developer portal.", true);
             return;
         }
+        self.keys.checking_saved = key == self.data.api_key;
         let ticket = self.keys.begin(purpose);
         self.validating = true;
         if purpose == Purpose::Replace {
@@ -90,6 +184,8 @@ impl Desk {
         self.pending_sync.clear();
         self.keys.generation += 1;
         self.keys.accepted = false;
+        self.keys.last_success = None;
+        self.keys.unavailable = false;
         self.key_denied = false;
         self.keys.next = Instant::now();
         self.resume_sync.extend(self.syncing.drain());
@@ -173,7 +269,7 @@ impl Desk {
             self.next_poll = Instant::now();
         }
         for id in std::mem::take(&mut self.resume_sync) {
-            let _ = self.update(Msg::Sync(id));
+            self.resume_job(id);
         }
     }
 }
@@ -232,6 +328,32 @@ mod tests {
         assert_eq!(d.store.load().unwrap().api_key, "accepted");
         assert!(!d.key_denied && d.keys.accepted && d.resume_sync.is_empty());
         assert_eq!(d.keys.generation, 1);
+    }
+    #[test]
+    fn last_check_is_scoped_to_the_saved_key() {
+        let mut d = fixture();
+        let t = d.keys.begin(Purpose::Monitor);
+        d.finish_key(t, Purpose::Monitor, "old-fixture".into(), Ok(()));
+        let stamp = d.keys.last_success.unwrap();
+        let t = d.keys.begin(Purpose::Preview);
+        d.finish_key(
+            t,
+            Purpose::Preview,
+            "candidate".into(),
+            Err(riot::DENIED.into()),
+        );
+        assert!(d.keys.accepted && !d.key_denied);
+        let t = d.keys.begin(Purpose::Monitor);
+        d.finish_key(
+            t,
+            Purpose::Monitor,
+            "old-fixture".into(),
+            Err("timeout".into()),
+        );
+        assert_eq!(d.keys.last_success, Some(stamp));
+        assert!(d.keys.unavailable && !d.key_denied);
+        d.key_changed();
+        assert!(d.keys.last_success.is_none());
     }
     #[test]
     fn transient_error_does_not_trigger_portal_or_pause() {

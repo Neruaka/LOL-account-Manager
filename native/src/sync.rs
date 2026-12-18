@@ -3,6 +3,10 @@
 use super::{riot, stats, Account, Desk, ResultMsg};
 use std::{cmp::Reverse, io::Read, time::Duration};
 
+#[path = "postgame.rs"]
+mod postgame;
+pub use postgame::{Report, Status};
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Sort {
     Default,
@@ -47,6 +51,16 @@ impl Desk {
     }
 
     pub fn enqueue_sync(&mut self, id: String) {
+        if self.older.contains(&id) {
+            // This is a new refresh request, even if the page itself is paused.
+            self.refresh_after_page.insert(id);
+        } else {
+            self.resume_job(id);
+        }
+    }
+
+    // Keep an older page's job type when restoring the queue after key validation.
+    pub fn resume_job(&mut self, id: String) {
         if self.data.api_key.is_empty() {
             self.notify("Add a Riot API key in Settings to sync.", true);
         } else if self.key_denied {
@@ -57,14 +71,12 @@ impl Desk {
             );
         } else if self.account(&id).is_some() && self.syncing.insert(id.clone()) {
             self.pending_sync.push_back(id);
-        } else if self.older.contains(&id) {
-            // A live game can end while the older page is downloading.
-            self.refresh_after_page.insert(id);
         }
     }
 
     pub fn enqueue_older(&mut self, id: String) {
-        if self.syncing.contains(&id) || self.older.contains(&id) {
+        if self.syncing.contains(&id) || self.older.contains(&id) || self.resume_sync.contains(&id)
+        {
             return;
         }
         let Some(a) = self.account(&id) else { return };
@@ -75,10 +87,10 @@ impl Desk {
             // Retain the job type while key validation pauses and requeues IDs.
             self.older.insert(id.clone());
         }
-        self.enqueue_sync(id);
+        self.resume_job(id);
     }
 
-    fn next_sync(&mut self) -> Option<Account> {
+    pub(super) fn next_sync(&mut self) -> Option<Account> {
         if self.active_sync.is_some()
             || self.data.api_key.is_empty()
             || self.key_denied
@@ -113,12 +125,16 @@ impl Desk {
                     },
                     ..Default::default()
                 };
+                if !older {
+                    self.report.begin_refresh(&id);
+                }
                 self.active_sync = Some(id);
                 return Some(profile);
             }
             self.syncing.remove(&id);
             self.older.remove(&id);
             self.refresh_after_page.remove(&id);
+            self.forget_report(&id);
         }
         None
     }
@@ -236,7 +252,8 @@ fn latest_release() -> Result<Option<String>, ()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{create_desk, Data, Msg, Store};
+    use crate::{create_desk, model::Match, Data, Live, Msg, Store};
+    use std::time::Instant;
 
     fn fixture() -> Desk {
         let accounts = ["EUW1", "BR1", "NA1"]
@@ -262,6 +279,228 @@ mod tests {
             data,
             std::sync::mpsc::channel().1,
         )
+    }
+
+    fn live(id: Option<u64>) -> Live {
+        Live {
+            game_id: id,
+            ..Default::default()
+        }
+    }
+
+    // Let tick process replies without starting key checks or network jobs.
+    fn begin(d: &mut Desk) -> Account {
+        d.validating = false;
+        let job = d.next_sync().unwrap();
+        d.validating = true;
+        job
+    }
+
+    fn reply(d: &mut Desk, id: &str, result: Result<Account, String>) {
+        d.tx.send(ResultMsg::Synced(
+            d.keys.generation,
+            id.into(),
+            result.map(Box::new),
+        ))
+        .unwrap();
+        let _ = d.tick();
+    }
+
+    #[test]
+    fn retry_failed_ignores_search_and_is_idempotent() {
+        let mut d = fixture();
+        d.data.accounts = (0..18)
+            .map(|i| Account {
+                id: i.to_string(),
+                name: format!("Fixture{i}"),
+                region: "EUW1".into(),
+                ..Default::default()
+            })
+            .collect();
+        d.search = "No matches".into();
+        d.enqueue_all();
+        for i in 0..18 {
+            let id = i.to_string();
+            assert_eq!(d.sync_status(&id), Status::Queued);
+            let job = begin(&mut d);
+            assert_eq!(job.id, id);
+            assert_eq!(d.sync_status(&id), Status::Running);
+            if matches!(i, 2 | 11) {
+                reply(&mut d, &id, Err("offline".into()));
+                assert_eq!(d.sync_status(&id), Status::Failed);
+            } else {
+                reply(&mut d, &id, Ok(job));
+                assert_eq!(d.sync_status(&id), Status::Success);
+            }
+        }
+        for _ in 0..2 {
+            let _ = d.update(Msg::RetryFailed);
+        }
+        assert_eq!(d.pending_sync.len(), 2);
+        for id in ["2", "11"] {
+            assert_eq!(d.sync_status(id), Status::Queued);
+            let job = begin(&mut d);
+            assert_eq!(job.id, id);
+            reply(&mut d, id, Ok(job));
+        }
+        assert!(d
+            .data
+            .accounts
+            .iter()
+            .all(|a| d.sync_status(&a.id) == Status::Success));
+        d.retry_failed();
+        assert!(d.syncing.is_empty());
+    }
+
+    #[test]
+    fn confirmed_idle_after_transient_live_error_still_refreshes_once() {
+        for interruption in [false, true] {
+            let mut d = fixture();
+            d.data.accounts[0].live_enabled = true;
+            d.data.accounts[0].puuid = "owner".into();
+            d.next_poll = Instant::now() + Duration::from_secs(3600);
+            d.validating = true;
+            let poll = |d: &mut Desk, result| {
+                d.tx.send(ResultMsg::Live(d.epoch, "0".into(), result))
+                    .unwrap();
+                let _ = d.tick();
+            };
+            poll(&mut d, Ok(Some(live(Some(42)))));
+            if interruption {
+                poll(&mut d, Err("timeout".into()));
+            }
+            assert!(d.pending_sync.is_empty());
+            poll(&mut d, Ok(None));
+            poll(&mut d, Ok(None));
+            assert_eq!(d.pending_sync.len(), 1);
+            assert_eq!(d.sync_status("0"), Status::Queued);
+        }
+    }
+
+    #[test]
+    fn direct_game_change_and_pending_result_use_exact_saved_match() {
+        let mut d = fixture();
+        d.observe_game("0", Some(&live(Some(42))));
+        d.observe_game("0", Some(&live(None)));
+        assert!(d.pending_sync.is_empty());
+        d.observe_game("0", Some(&live(Some(43))));
+        let mut first = begin(&mut d);
+        // A second ending during this job requires its own subsequent check.
+        d.observe_game("0", None);
+        let game = |id: &str| Match {
+            id: id.into(),
+            win: true,
+            ..Default::default()
+        };
+        first.matches = vec![game("EUW1_42")];
+        reply(&mut d, "0", Ok(first));
+        assert_eq!(d.sync_status("0"), Status::Queued);
+        let mut second = begin(&mut d);
+        second.matches.push(game("NA1_43"));
+        reply(&mut d, "0", Ok(second));
+        assert_eq!(d.sync_status("0"), Status::Waiting);
+        d.retry_failed();
+        assert!(d.pending_sync.is_empty());
+        d.dispatch_due(Instant::now() + Duration::from_secs(31));
+        let mut third = begin(&mut d);
+        third.matches.push(game("EUW1_43"));
+        reply(&mut d, "0", Ok(third));
+        assert_eq!(d.sync_status("0"), Status::Success);
+        d.dispatch_due(Instant::now() + Duration::from_secs(600));
+        assert!(d.pending_sync.is_empty());
+        let stored = d.store.load().unwrap();
+        assert_eq!(stored.accounts[0].record.totals(), (3, 3));
+    }
+
+    #[test]
+    fn manual_refresh_confirming_a_due_result_cancels_the_retry() {
+        let mut d = fixture();
+        d.observe_game("0", Some(&live(Some(42))));
+        d.observe_game("0", None);
+        let first = begin(&mut d);
+        reply(&mut d, "0", Ok(first));
+        d.enqueue_sync("0".into());
+        let mut job = begin(&mut d);
+        d.dispatch_due(Instant::now() + Duration::from_secs(31));
+        job.matches.push(Match {
+            id: "EUW1_42".into(),
+            ..Default::default()
+        });
+        reply(&mut d, "0", Ok(job));
+        assert_eq!(d.sync_status("0"), Status::Success);
+        assert!(d.pending_sync.is_empty());
+    }
+    #[test]
+    fn interrupted_result_check_requires_explicit_retry_and_exact_match() {
+        let mut d = fixture();
+        d.observe_game("0", Some(&live(Some(42))));
+        d.observe_game("0", None);
+        begin(&mut d);
+        reply(&mut d, "0", Err("offline".into()));
+        assert_eq!(d.sync_status("0"), Status::Failed);
+        d.dispatch_due(Instant::now() + Duration::from_secs(600));
+        assert!(d.pending_sync.is_empty());
+        d.retry_failed();
+        let retry = begin(&mut d);
+        reply(&mut d, "0", Ok(retry));
+        assert_eq!(d.sync_status("0"), Status::Missing);
+        d.forget_game("0");
+        assert_eq!(d.sync_status("0"), Status::Idle);
+    }
+
+    #[test]
+    fn retries_are_spaced_from_response_and_bounded_even_without_an_id() {
+        for number in [Some(42), None, Some(0)] {
+            let mut d = fixture();
+            let mut now = Instant::now();
+            let finish = |d: &mut Desk, at| {
+                assert_eq!(begin(d).id, "0");
+                d.active_sync = None;
+                d.syncing.remove("0");
+                d.finish_refresh("0", true, at);
+            };
+            d.enqueue_sync("0".into());
+            let early = begin(&mut d);
+            d.observe_game("0", Some(&live(number)));
+            d.observe_game("0", None);
+            reply(&mut d, "0", Ok(early));
+            finish(&mut d, now);
+            if number == Some(42) {
+                for delay in [30, 60, 120] {
+                    assert_eq!(d.sync_status("0"), Status::Waiting);
+                    // A second idle report for the same game cannot reset the deadline.
+                    d.observe_game("0", Some(&live(number)));
+                    d.observe_game("0", None);
+                    now += Duration::from_secs(delay);
+                    d.dispatch_due(now - Duration::from_millis(1));
+                    assert!(d.pending_sync.is_empty());
+                    d.dispatch_due(now);
+                    d.dispatch_due(now);
+                    assert_eq!(d.pending_sync.len(), 1);
+                    now += Duration::from_secs(15);
+                    finish(&mut d, now);
+                }
+            }
+            assert_eq!(d.sync_status("0"), Status::Missing);
+            d.retry_failed();
+            d.dispatch_due(now + Duration::from_secs(3600));
+            assert!(d.pending_sync.is_empty());
+            d.enqueue_sync("0".into());
+            let mut manual = begin(&mut d);
+            manual.matches.push(Match {
+                id: "EUW1_42".into(),
+                ..Default::default()
+            });
+            reply(&mut d, "0", Ok(manual));
+            assert_eq!(
+                d.sync_status("0"),
+                if number == Some(42) {
+                    Status::Success
+                } else {
+                    Status::Missing
+                }
+            );
+        }
     }
 
     #[test]

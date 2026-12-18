@@ -1,4 +1,4 @@
-# League Desk 0.8.0 for Windows
+# League Desk 0.8.1 for Windows
 
 [Guide en français](README.fr.md)
 
@@ -6,7 +6,7 @@ League Desk is a local profile manager built with Rust, Iced and SQLite. You can
 
 ## Screenshots
 
-[Download for Windows x64](https://github.com/Neruaka/LOL-account-Manager/releases/download/v0.8.0/LeagueDesk-0.8.0-Windows-x64.zip) · [Release notes](https://github.com/Neruaka/LOL-account-Manager/releases/tag/v0.8.0) · [Picker](images/picker-en.png) · [Customization](images/edit-en.png) · [Settings](images/settings-en.png)
+[Download for Windows x64](https://github.com/Neruaka/LOL-account-Manager/releases/download/v0.8.1/LeagueDesk-0.8.1-Windows-x64.zip) · [Release notes](https://github.com/Neruaka/LOL-account-Manager/releases/tag/v0.8.1) · [Picker](images/picker-en.png) · [Customization](images/edit-en.png) · [Settings](images/settings081-en.png)
 
 ![Dashboard with fictional profiles and match results](images/art-en.png)
 
@@ -54,13 +54,19 @@ Open **Play League.exe** for pinned favorites, last known champion, result, date
 
 Choose **Accounts → Sync all** to queue every profile, including hidden search results. The app processes one profile at a time, skips duplicate requests, and shows remaining jobs and cooldowns. Each card displays the last successful sync. Quitting the app stops pending work.
 
-![Rank sort and remaining profiles](images/batch-en.png)
+The session summary includes all requested profiles, even when filtered out. **Retry failed** queues failed refreshes only. Live tracking, older pages and the last successful refresh have separate indicators. Closing the process clears this summary.
+
+![Two failures across 18 fictional accounts](images/sync081-en.png)
+
+After a tracked game ends, an intervening polling error no longer prevents a refresh. If the expected match is missing, three more checks can follow after 30, 60 and 120 seconds from each reply, subject to Riot cooldowns. Without a usable game ID there is one check. **Result unavailable** means the result could not be confirmed. Use **View → Sync now** to check again or **Retry failed** after a network failure.
 
 - **Favorites** restores the usual order. **Rank** uses Solo/Duo division and LP. **Win rate** uses all recorded results. **Region** groups servers. **Recent** uses launches recorded on this PC. Picker shortcuts keep their own order.
 - In **Settings**, enable **Sync all accounts when League Desk starts** and save. This requires a Riot API key and is off by default.
 - **Check GitHub** compares your version with the latest stable release on demand. Follow the link to download it manually. No Riot profile or API key is sent to GitHub.
 
-![Startup sync and update settings](images/settings-en.png)
+**Settings** shows the last successful check of the saved key during this session. Previewing a different key leaves it unchanged. **Local diagnostics** contains the version, counters and Riot cooldown. It excludes identifiers and raw errors and sends nothing automatically.
+
+![Check form and local diagnostics](images/settings081-en.png)
 
 ## Statistics and champions
 
@@ -120,6 +126,11 @@ When the watcher is enabled, League Desk checks for a newly started League clien
 
 ## Experimental Windows form filling
 
+**If both fields stay empty**, open the Riot Client sign-in screen, choose **Settings → Check form**, then bring the sign-in window to the foreground. Return to Settings to see the result below the button. The check uses no credentials, enters no text and never requests sign-in.
+
+- If no client is detected, clear the path for automatic discovery or select the correct installation’s `RiotClientServices.exe`. Both Electron and RiotClientUx windows are supported subject to Windows verification.
+- If Windows cannot expose two compatible fields, sign in manually. If it reports writable fields, check that form filling is enabled for this profile. The check cannot confirm a successful sign-in.
+
 This feature is unofficial. [Riot's terms](https://www.riotgames.com/en/terms-of-service) prohibit unauthorized automation. Riot approval has not been established. Both options default to off for existing, new and imported profiles.
 
 1. In **View → Edit**, enter your own login username and password. Enable **Fill the Riot Client sign-in form**. Leave **Also press Sign in once** off for manual confirmation, or enable it for one submission when a unique English or French sign-in button is recognized. Save the account.
@@ -129,7 +140,7 @@ This feature is unofficial. [Riot's terms](https://www.riotgames.com/en/terms-of
 
 League Desk checks the foreground process path, Windows signature and publisher. It requires two distinct visible fields in the same process, a protected password field and a matching username. The operation stops when the identity checks fail. Global keystrokes, the clipboard, cookie transfers and session files are excluded from this flow. Incompatible forms, client updates and localization can require manual sign-in.
 
-The implementation uses Windows UI Automation. [League Pass Manager](https://github.com/MELVARDEV/League-Pass-Manager/blob/master/LeagueAccManager/AutoFill.cs) demonstrates the form-based approach. The alternative designs in [LoL-FASS](https://github.com/birdhimself/LoL-FASS/blob/main/fass.ahk) and [LoLSwitcher](https://github.com/levinium/LoLSwitcher) use simulated input or session replacement. The native implementation has its own restrictions and tests. The tests use doubles for the sign-in form. Compatibility with a live Riot Client remains unverified.
+The implementation uses Windows UI Automation. [League Pass Manager](https://github.com/MELVARDEV/League-Pass-Manager/blob/master/LeagueAccManager/AutoFill.cs) demonstrates the form-based approach. The alternative designs in [LoL-FASS](https://github.com/birdhimself/LoL-FASS/blob/main/fass.ahk) and [LoLSwitcher](https://github.com/levinium/LoLSwitcher) use simulated input or session replacement. The native implementation has its own restrictions and tests. The tests use doubles for the sign-in form. A user test with the Electron client confirmed that both fields filled. Click Play manually. Sign-in remains subject to Riot verification.
 
 ## Riot key and recovery
 
@@ -184,6 +195,8 @@ Use current stable Rust on x64 Windows with Visual Studio C++ Build Tools and Wi
 cargo fmt --check
 cargo test --locked --release
 cargo test --locked --release tray::tests -- --ignored
+# Optional with the Riot Electron client installed. Verifies the file without launching it.
+cargo test --locked --release installed_electron_client_is_recognized -- --ignored
 cargo build --locked --release
 ```
 

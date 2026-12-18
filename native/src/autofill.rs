@@ -19,11 +19,32 @@ use zeroize::Zeroizing;
 const STOP: &str = "Autofill stopped. Check the sign-in form in Riot Client.";
 const TIMEOUT: &str =
     "No compatible Riot sign-in form found. If signed in, sign out in Riot Client first.";
+const WINDOW: &str =
+    "Riot Client was not detected in the foreground. Check the configured installation.";
+const INACCESSIBLE: &str = "Riot Client detected. Windows cannot access the sign-in fields.";
+const READ_ONLY: &str =
+    "Riot Client detected. The sign-in fields do not support filling. Enter them manually.";
+const CHECKED: &str =
+    "Riot form recognized. Windows reports two writable fields. Nothing was entered.";
 const FILLED: &str = "Fields filled. Confirm sign-in in Riot Client.";
 const SUBMITTED: &str = "Sign-in requested once. Complete any verification in Riot Client.";
 pub type Outcome = Result<&'static str, &'static str>;
 
+struct Credentials {
+    user: Zeroizing<String>,
+    password: Zeroizing<String>,
+    submit: bool,
+}
+
 impl crate::Desk {
+    pub fn check_form(&mut self) {
+        let Ok(timeout @ 10..=60) = self.prefs.timeout.trim().parse::<u64>() else {
+            self.notify("Choose a sign-in timeout between 10 and 60 seconds.", true);
+            return;
+        };
+        self.form_result = None;
+        self.start_form(self.prefs.path.clone(), timeout, None);
+    }
     pub fn begin_fill(&mut self, id: &str) {
         let Some(profile) = self.account(id).filter(|a| a.autofill) else {
             return;
@@ -31,19 +52,30 @@ impl crate::Desk {
         let user = Zeroizing::new(profile.username.clone());
         let password = Zeroizing::new(profile.password.clone());
         let submit = profile.submit_login;
+        self.picked = id.to_owned();
+        self.start_form(
+            self.data.client_path.clone(),
+            self.data.sign_in_timeout(),
+            Some(Credentials {
+                user,
+                password,
+                submit,
+            }),
+        );
+    }
+    fn start_form(&mut self, path: String, timeout: u64, credentials: Option<Credentials>) {
+        self.checking_form = credentials.is_none();
         let tx = self.tx.clone();
-        let path = self.data.client_path.clone();
         self.fill_ticket += 1;
         let ticket = self.fill_ticket;
         let guard = Cancel::new();
         let cancel = guard.flag();
         self.filling = Some(guard);
-        let end = Instant::now() + Duration::from_secs(self.data.sign_in_timeout());
+        let end = Instant::now() + Duration::from_secs(timeout);
         self.fill_deadline = end;
-        self.picked = id.to_owned();
         self.notice = None;
         thread::spawn(move || {
-            let result = run(path, user, password, submit, cancel, end);
+            let result = run(path, credentials, cancel, end);
             let _ = tx.send(crate::ResultMsg::Filled(ticket, result));
         });
     }
@@ -98,13 +130,31 @@ fn visible(e: &IUIAutomationElement, pid: u32) -> bool {
 fn expected_field(id: &str, protected: bool, password: bool) -> bool {
     protected == password && id == if password { "password" } else { "username" }
 }
+// Some Chromium accessibility trees expose a localized label but no ID.
+// Never override a different ID or use the position or value of a field.
+fn labeled_field(name: &str, protected: bool, password: bool) -> bool {
+    let label = name.trim().to_lowercase().replace('’', "'");
+    protected == password
+        && if password {
+            matches!(label.as_str(), "password" | "mot de passe")
+        } else {
+            matches!(label.as_str(), "username" | "nom d'utilisateur")
+        }
+}
 fn field(e: &IUIAutomationElement, pid: u32, password: bool) -> bool {
     unsafe {
         visible(e, pid)
             && e.CurrentControlType().ok() == Some(UIA_EditControlTypeId)
             && e.CurrentIsPassword().is_ok_and(|b| {
-                e.CurrentAutomationId()
-                    .is_ok_and(|s| expected_field(&s.to_string(), b.as_bool(), password))
+                e.CurrentAutomationId().is_ok_and(|id| {
+                    if id.is_empty() {
+                        e.CurrentName().is_ok_and(|name| {
+                            labeled_field(&name.to_string(), b.as_bool(), password)
+                        })
+                    } else {
+                        expected_field(&id.to_string(), b.as_bool(), password)
+                    }
+                })
             })
     }
 }
@@ -125,15 +175,38 @@ fn elements(
         (0..n).map(|i| results.GetElement(i).ok()).collect()
     }
 }
-fn form(automation: &IUIAutomation, root: &IUIAutomationElement, pid: u32) -> Option<Form> {
-    let edits = elements(automation, root, UIA_EditControlTypeId)?;
+fn form(
+    automation: &IUIAutomation,
+    root: &IUIAutomationElement,
+    pid: u32,
+) -> Result<Form, &'static str> {
+    let edits = elements(automation, root, UIA_EditControlTypeId).ok_or(INACCESSIBLE)?;
     let fields: Vec<_> = edits.into_iter().filter(|e| visible(e, pid)).collect();
     if fields.len() != 2 {
-        return None;
+        return Err(TIMEOUT);
     }
-    let login = fields.iter().find(|e| field(e, pid, false))?.clone();
-    let secret = fields.iter().find(|e| field(e, pid, true))?.clone();
-    Some(Form { login, secret })
+    let login = fields
+        .iter()
+        .find(|e| field(e, pid, false))
+        .ok_or(TIMEOUT)?
+        .clone();
+    let secret = fields
+        .iter()
+        .find(|e| field(e, pid, true))
+        .ok_or(TIMEOUT)?
+        .clone();
+    // Check both patterns without reading either field's contents.
+    for e in [&login, &secret] {
+        let writable = unsafe {
+            e.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId)
+                .and_then(|p| p.CurrentIsReadOnly())
+                .is_ok_and(|b| !b.as_bool())
+        };
+        if !writable {
+            return Err(READ_ONLY);
+        }
+    }
+    Ok(Form { login, secret })
 }
 fn submit_button(
     automation: &IUIAutomation,
@@ -156,6 +229,13 @@ trait Target {
     fn username_matches(&self, value: &str) -> bool;
     fn password(&self, value: &str) -> bool;
     fn submit(&self, user: &str) -> bool;
+}
+fn handle_form(target: &impl Target, credentials: Option<&Credentials>) -> Outcome {
+    match credentials {
+        None if target.ready() => Ok(CHECKED),
+        None => Err(STOP),
+        Some(c) => deliver(target, &c.user, &c.password, c.submit),
+    }
 }
 fn deliver(target: &impl Target, user: &str, password: &str, submit: bool) -> Outcome {
     if user.is_empty() || password.is_empty() || user.contains('\0') || password.contains('\0') {
@@ -230,7 +310,7 @@ impl Target for Login<'_> {
                     .login
                     .GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId)
                     .and_then(|p| p.CurrentValue())
-                    .is_ok_and(|s| s.to_string() == value)
+                    .is_ok_and(|s| s == value)
         }
     }
     fn submit(&self, user: &str) -> bool {
@@ -259,11 +339,9 @@ impl Target for Login<'_> {
     }
 }
 
-pub fn run(
+fn run(
     path: String,
-    user: Zeroizing<String>,
-    password: Zeroizing<String>,
-    submit: bool,
+    credentials: Option<Credentials>,
     cancel: Arc<AtomicBool>,
     end: Instant,
 ) -> Outcome {
@@ -283,6 +361,7 @@ pub fn run(
     let automation: IUIAutomation =
         unsafe { CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).map_err(|_| STOP)? };
     let mut client: Option<Client> = None;
+    let mut reason = WINDOW;
     while !cancel.load(Ordering::SeqCst) && Instant::now() < end {
         thread::sleep(Duration::from_millis(300));
         if client.is_none() {
@@ -292,27 +371,35 @@ pub fn run(
             continue;
         };
         if !current.active() {
-            return Err(STOP);
+            // The splash screen may be replaced before either field is ready.
+            // Reverify the new window from scratch before any delivery.
+            client = None;
+            reason = WINDOW;
+            continue;
         }
+        reason = INACCESSIBLE;
         let Ok(root) = (unsafe { automation.ElementFromHandle(HWND(current.window)) }) else {
             continue;
         };
         if unsafe { root.CurrentProcessId().ok() } != Some(current.pid as i32) {
             continue;
         }
-        if let Some(fields) = form(&automation, &root, current.pid) {
-            let login = Login {
-                automation: &automation,
-                root: &root,
-                form: fields,
-                client: current,
-                cancel: &cancel,
-                end,
-            };
-            return deliver(&login, &user, &password, submit);
+        match form(&automation, &root, current.pid) {
+            Err(message) => reason = message,
+            Ok(fields) => {
+                let login = Login {
+                    automation: &automation,
+                    root: &root,
+                    form: fields,
+                    client: current,
+                    cancel: &cancel,
+                    end,
+                };
+                return handle_form(&login, credentials.as_ref());
+            }
         }
     }
-    Err(TIMEOUT)
+    Err(reason)
 }
 
 #[cfg(test)]
@@ -345,6 +432,36 @@ mod tests {
         fn submit(&self, _: &str) -> bool {
             self.submits.set(self.submits.get() + 1);
             self.button
+        }
+    }
+    #[test]
+    fn form_check_does_not_type_or_submit() {
+        let t = Mock {
+            button: true,
+            ..Default::default()
+        };
+        assert_eq!(handle_form(&t, None), Ok(CHECKED));
+        assert_eq!((t.fields.get(), t.submits.get()), (0, 0));
+    }
+    #[test]
+    fn exact_accessibility_labels_still_require_protection() {
+        for name in ["Password", "Mot de passe"] {
+            assert!(labeled_field(name, true, true));
+            assert!(!labeled_field(name, false, true));
+        }
+        for name in ["USERNAME", "Nom d’utilisateur"] {
+            assert!(labeled_field(name, false, false));
+            assert!(!labeled_field(name, true, false));
+        }
+        for name in [
+            "",
+            "OTP",
+            "Confirm password",
+            "Nouveau mot de passe",
+            "Search",
+        ] {
+            assert!(!labeled_field(name, true, true));
+            assert!(!labeled_field(name, false, false));
         }
     }
     #[test]

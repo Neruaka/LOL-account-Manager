@@ -8,6 +8,8 @@ mod launcher;
 mod model;
 mod progress;
 mod recent;
+#[cfg(test)]
+mod reliability_tests;
 mod riot;
 mod scout;
 mod session;
@@ -94,6 +96,8 @@ enum Msg {
     AutoSync(bool),
     Sort(Sort),
     SyncAll,
+    RetryFailed,
+    CheckForm,
     CheckUpdates,
     OpenRelease,
     AutoPortal(bool),
@@ -195,6 +199,7 @@ struct Desk {
     filter: stats::Filter,
     pending_sync: std::collections::VecDeque<String>,
     active_sync: Option<String>,
+    report: sync::Report,
     sort: Sort,
     checking_updates: bool,
     available_update: Option<String>,
@@ -204,6 +209,8 @@ struct Desk {
     resume_sync: HashSet<String>,
     launch_ready: Instant,
     filling: Option<autofill::Cancel>,
+    checking_form: bool,
+    form_result: Option<autofill::Outcome>,
     switch_until: Option<Instant>,
     fill_ticket: u64,
     fill_deadline: Instant,
@@ -271,7 +278,11 @@ fn create_desk(
     let (tx, rx) = mpsc::channel();
     Desk {
         store,
-        artwork: art::worker(tx.clone()),
+        artwork: if cfg!(test) {
+            mpsc::channel().0
+        } else {
+            art::worker(tx.clone())
+        },
         images: HashMap::new(),
         requested: HashSet::new(),
         animation: now,
@@ -300,6 +311,7 @@ fn create_desk(
         filter: stats::Filter::default(),
         pending_sync: Default::default(),
         active_sync: None,
+        report: Default::default(),
         sort: Sort::Default,
         checking_updates: false,
         available_update: None,
@@ -309,6 +321,8 @@ fn create_desk(
         resume_sync: HashSet::new(),
         launch_ready: now,
         filling: None,
+        checking_form: false,
+        form_result: None,
         switch_until: None,
         fill_ticket: 0,
         fill_deadline: now,
@@ -513,6 +527,7 @@ impl Desk {
         }
         if p == Page::Settings {
             self.prefs = Preferences::from(&self.data);
+            self.form_result = None;
         }
     }
     fn account(&self, id: &str) -> Option<&Account> {
@@ -551,6 +566,19 @@ impl Desk {
             }
         });
     }
+    fn discard_jobs(&mut self, id: &str) {
+        if self.active_sync.as_deref() == Some(id) {
+            // Keep the worker slot occupied until the stale reply arrives.
+            self.keys.generation += 1;
+            riot::cancel_sync();
+        }
+        self.resume_sync.remove(id);
+        self.older.remove(id);
+        self.refresh_after_page.remove(id);
+        self.syncing.remove(id);
+        self.pending_sync.retain(|pending| pending != id);
+        self.forget_report(id);
+    }
     fn invalidate(&mut self) {
         self.epoch += 1;
         self.polling.clear();
@@ -569,12 +597,15 @@ impl Desk {
                 true,
             );
         }
-        if self.filling.is_some() && now >= self.fill_deadline {
+        // Give the worker time to return the specific reason for a timeout.
+        if self.filling.is_some() && now >= self.fill_deadline + Duration::from_secs(2) {
             self.filling = None;
-            self.notify(
-                "Sign-in timed out. Check that the Riot sign-in form is visible and try again.",
-                true,
-            );
+            let message =
+                "Sign-in timed out. Check that the Riot sign-in form is visible and try again.";
+            if self.checking_form {
+                self.form_result = Some(Err(message));
+            }
+            self.notify(message, true);
         }
         if self.notice.as_ref().is_some_and(|n| n.2 < now) {
             self.notice = None;
@@ -614,11 +645,16 @@ impl Desk {
                     if self.filling.is_some() && ticket == self.fill_ticket =>
                 {
                     self.filling = None;
+                    if self.checking_form {
+                        self.form_result = Some(outcome);
+                    }
                     match outcome {
                         Ok(info) => {
                             self.notify(info, false);
-                            if let Some(id) = self.picker {
-                                tasks.push(window::close(id));
+                            if !self.checking_form {
+                                if let Some(id) = self.picker {
+                                    tasks.push(window::close(id));
+                                }
                             }
                         }
                         Err(e) => self.notify(e, true),
@@ -677,7 +713,8 @@ impl Desk {
                                 }
                             }
                             Ok(new) if identity(a) == identity(&new) => {
-                                if !a.puuid.is_empty() && a.puuid != new.puuid {
+                                let reassigned = !a.puuid.is_empty() && a.puuid != new.puuid;
+                                if reassigned {
                                     a.record = Default::default();
                                     a.progress = Default::default();
                                 }
@@ -691,9 +728,17 @@ impl Desk {
                                 a.last_sync = new.last_sync;
                                 progress::sample(a);
                                 let name = a.name.clone();
-                                if self.persist(d) {
+                                let saved = self.persist(d);
+                                if saved && reassigned {
+                                    self.forget_report(&id);
+                                    self.invalidate();
+                                }
+                                self.finish_refresh(&id, saved, now);
+                                if saved {
                                     self.load_art();
-                                    self.notify(format!("{name} synced."), false);
+                                    if self.sync_status(&id) == sync::Status::Success {
+                                        self.notify(format!("{name} synced."), false);
+                                    }
                                     if self.syncing.is_empty() {
                                         self.next_poll = now;
                                     }
@@ -710,7 +755,12 @@ impl Desk {
                                 self.resume_sync.insert(id);
                                 self.deny_key();
                             }
-                            Err(e) => self.notify(e, true),
+                            Err(e) => {
+                                if !older {
+                                    self.finish_refresh(&id, false, now);
+                                }
+                                self.notify(e, true);
+                            }
                         }
                     }
                 }
@@ -737,6 +787,9 @@ impl Desk {
                             }
                         }
                     }
+                    if let Ok(game) = &r {
+                        self.observe_game(&id, game.as_ref());
+                    }
                     self.live.insert(id.clone(), r);
                     if now_live {
                         self.demo = None;
@@ -746,9 +799,6 @@ impl Desk {
                     }
                     if !was_live && now_live && self.data.companion && self.companion.is_none() {
                         tasks.push(self.open(Win::Companion));
-                    }
-                    if was_live && matches!(self.live.get(&id), Some(Ok(None))) {
-                        tasks.push(self.update(Msg::Sync(id)));
                     }
                 }
                 _ => {}
@@ -761,6 +811,7 @@ impl Desk {
         {
             self.check_key(self.data.api_key.clone(), keys::Purpose::Monitor);
         }
+        self.dispatch_due(now);
         self.dispatch_sync();
         if now >= self.next_poll {
             self.refresh();
@@ -853,8 +904,18 @@ impl Desk {
                     }
                     self.prefs.key = v;
                 }
-                Field::Path => self.prefs.path = v,
-                Field::Timeout => self.prefs.timeout = v,
+                Field::Path | Field::Timeout => {
+                    // A check applies only to the settings used to run it.
+                    if self.checking_form {
+                        self.filling = None;
+                    }
+                    self.form_result = None;
+                    if matches!(f, Field::Path) {
+                        self.prefs.path = v;
+                    } else {
+                        self.prefs.timeout = v;
+                    }
+                }
                 Field::Poll => self.prefs.poll = v,
                 Field::Search => self.search = v,
                 Field::Champion => self.champion_query = v,
@@ -880,8 +941,17 @@ impl Desk {
                 let mut d = self.data.clone();
                 match upsert(&mut d, self.draft.clone()) {
                     Ok(id) => {
+                        let changed = self
+                            .account(&id)
+                            .zip(d.accounts.iter().find(|a| a.id == id))
+                            .is_some_and(|(old, new)| identity(old) != identity(new));
                         if self.persist(d) {
                             self.load_art();
+                            if changed {
+                                self.discard_jobs(&id);
+                            } else if !self.draft.live_enabled {
+                                self.forget_game(&id);
+                            }
                             self.selected = id;
                             self.search.clear();
                             self.go(Page::Details);
@@ -906,11 +976,7 @@ impl Desk {
                 }
                 if self.persist(d) {
                     self.load_art();
-                    self.resume_sync.remove(&self.selected);
-                    self.older.remove(&self.selected);
-                    self.refresh_after_page.remove(&self.selected);
-                    self.syncing.remove(&self.selected);
-                    self.pending_sync.retain(|id| id != &self.selected);
+                    self.discard_jobs(&self.selected.clone());
                     self.go(Page::Home);
                     self.invalidate();
                     self.notify("Account removed from this device.", false);
@@ -931,6 +997,11 @@ impl Desk {
             Msg::AutoSync(v) => self.prefs.auto_sync = v,
             Msg::Sort(order) => self.sort = order,
             Msg::SyncAll => self.enqueue_all(),
+            Msg::RetryFailed => self.retry_failed(),
+            Msg::CheckForm if self.page == Page::Settings && self.filling.is_none() => {
+                self.check_form()
+            }
+            Msg::CheckForm => {}
             Msg::CheckUpdates => self.check_updates(),
             Msg::OpenRelease => self.open_release(),
             Msg::AutoPortal(v) => self.prefs.open_portal = v,
@@ -1082,6 +1153,7 @@ impl Desk {
                     if changed && candidate.is_empty() {
                         self.key_changed();
                         self.resume_sync.clear();
+                        self.report = Default::default();
                         self.older.clear();
                         self.refresh_after_page.clear();
                         self.notify("Key removed. Sync paused.", false);
