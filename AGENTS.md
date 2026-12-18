@@ -29,6 +29,8 @@ League Desk est un gestionnaire Windows x64 de profils League of Legends personn
 
 **0.8.2 · Sélecteur par champion** — Dans `picker.rs` et `stats.rs`, garder les faibles volumes visibles après le classement et appliquer les raccourcis à l’ordre affiché.
 
+**0.8.3 · Synchronisation à la carte** — La sélection inclut les comptes cochés hors filtre. Dans `sync.rs`, la pause manuelle bloque uniquement les nouveaux départs et reste indépendante des limites Riot et de la validation de clé.
+
 ## Carte du code dans `native/src/`
 
 | Fichiers | Responsabilité |

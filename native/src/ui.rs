@@ -308,6 +308,34 @@ fn seconds_left(deadline: Instant) -> u64 {
         .as_secs_f32()
         .ceil() as u64
 }
+fn sync_age(stamp: &str, now: i64, english: bool) -> String {
+    if stamp.is_empty() {
+        return if english { "Never" } else { "Jamais" }.into();
+    }
+    let Ok(last) = chrono::DateTime::parse_from_rfc3339(stamp) else {
+        return "—".into();
+    };
+    let age = now.saturating_sub(last.timestamp());
+    let duration = match age {
+        ..0 => return "—".into(),
+        0..60 => {
+            return if english {
+                "Just now"
+            } else {
+                "À l’instant"
+            }
+            .into()
+        }
+        60..3600 => format!("{} min", age / 60),
+        3600..86400 => format!("{} h", age / 3600),
+        _ => format!("{} {}", age / 86400, if english { "d" } else { "j" }),
+    };
+    if english {
+        format!("{duration} ago")
+    } else {
+        format!("Il y a {duration}")
+    }
+}
 impl Desk {
     fn date(&self, s: &str) -> String {
         chrono::DateTime::parse_from_rfc3339(s)
@@ -568,13 +596,20 @@ impl Desk {
             Waiting => (self.l("Résultat attendu", "Waiting for result"), GOLD),
             Missing => (self.l("Résultat indisponible", "Result unavailable"), GOLD),
         };
+        let title = self.l("Synchro de session", "Session sync");
+        let selection: El<'static> = if self.page == Page::Home {
+            let id = a.id.clone();
+            checkbox(title, self.checked.contains(&id))
+                .size(16)
+                .spacing(7)
+                .text_size(12)
+                .on_toggle(move |checked| Msg::SelectSync(id.clone(), checked))
+                .into()
+        } else {
+            label(title, 12, SOFT, false)
+        };
         row![
-            label(
-                self.l("Synchro de session", "Session sync"),
-                12,
-                SOFT,
-                false
-            ),
+            selection,
             horizontal_space(),
             label(caption, 13, color, true)
         ]
@@ -685,7 +720,16 @@ impl Desk {
                 horizontal_space(),
                 row![
                     glyph("\u{E895}", 12, SOFT),
-                    label(self.date(&a.last_sync), 12, SOFT, false)
+                    label(
+                        sync_age(
+                            &a.last_sync,
+                            chrono::Utc::now().timestamp(),
+                            self.data.english
+                        ),
+                        12,
+                        SOFT,
+                        false
+                    )
                 ]
                 .spacing(6)
                 .align_y(Center),
@@ -833,7 +877,9 @@ impl Desk {
             .into()
         } else {
             let wait = riot::sync_wait();
-            let caption = if wait > 0 {
+            let caption = if self.sync_paused {
+                self.l("File en pause", "Queue paused").into()
+            } else if wait > 0 {
                 format!("{} {wait} s", self.l("Reprise dans", "Resuming in"))
             } else if self.syncing.is_subset(&self.older) {
                 self.l("Parties précédentes", "Earlier games").into()
@@ -841,7 +887,16 @@ impl Desk {
                 self.l("Synchronisation", "Sync in progress").into()
             };
             row![
-                label(caption, 13, if wait > 0 { GOLD } else { BLUE }, true),
+                label(
+                    caption,
+                    13,
+                    if self.sync_paused || wait > 0 {
+                        GOLD
+                    } else {
+                        BLUE
+                    },
+                    true
+                ),
                 chip(
                     format!(
                         "{remaining} {}",
@@ -859,6 +914,67 @@ impl Desk {
             .into()
         };
         tools.push(horizontal_space()).push(sync).into()
+    }
+
+    fn sync_tools(&self, accounts: &[&Account]) -> El<'static> {
+        use sync::Scope::*;
+        let mut tools = row![glyph("\u{E71C}", 16, SOFT)].spacing(6).align_y(Center);
+        for (scope, caption) in [
+            (All, self.l("Tous", "All")),
+            (Failed, self.l("Échecs", "Failed")),
+            (Never, self.l("Jamais synchronisés", "Never synced")),
+        ] {
+            let selected = self.scope == scope;
+            tools = tools.push(
+                button(label(caption, 13, if selected { MINT } else { HI }, true))
+                    .padding([8, 10])
+                    .style(style(if selected { 5 } else { 4 }))
+                    .on_press(Msg::Scope(scope)),
+            );
+        }
+        let visible = accounts
+            .iter()
+            .filter(|a| self.checked.contains(&a.id))
+            .count();
+        let total = self.checked.len();
+        let hidden = total.saturating_sub(visible);
+        let all = !accounts.is_empty() && visible == accounts.len();
+        let select = checkbox(self.l("Visibles", "Visible"), all)
+            .size(16)
+            .spacing(6)
+            .text_size(13)
+            .on_toggle_maybe((!accounts.is_empty()).then_some(Msg::SelectVisible));
+        let run = button(label(
+            format!("{} ({total})", self.l("Synchroniser", "Sync")),
+            13,
+            if total > 0 { MINT } else { SOFT },
+            true,
+        ))
+        .padding([8, 10])
+        .style(style(0))
+        .on_press_maybe((total > 0).then_some(Msg::SyncSelected));
+        tools = tools.push(horizontal_space()).push(select).push(run);
+        if !self.sync_paused {
+            tools = tools.push(
+                button(h(self.l("Pause", "Pause"), 13))
+                    .padding([8, 10])
+                    .style(style(0))
+                    .on_press(Msg::PauseSync(true)),
+            );
+        }
+        let mut controls = column![tools].spacing(6);
+        if hidden > 0 {
+            controls = controls.push(label(
+                format!(
+                    "{} {hidden}",
+                    self.l("Sélection hors filtre ·", "Selected outside filter ·")
+                ),
+                13,
+                GOLD,
+                false,
+            ));
+        }
+        controls.into()
     }
 
     fn sync_summary(&self) -> Option<El<'static>> {
@@ -948,8 +1064,31 @@ impl Desk {
             ));
         }
         let mut list = column![head].spacing(16);
+        let accounts = self.visible_accounts();
         if count > 0 {
-            list = list.push(self.account_tools());
+            list = list
+                .push(self.account_tools())
+                .push(self.sync_tools(&accounts));
+        }
+        if self.sync_paused {
+            list = list.push(
+                row![
+                    label(
+                        self.l(
+                            "File en pause · La tâche en cours peut se terminer.",
+                            "Queue paused · Any running job can finish."
+                        ),
+                        14,
+                        GOLD,
+                        true
+                    ),
+                    horizontal_space(),
+                    action(self.l("Reprendre", "Resume"), Msg::PauseSync(false), 1)
+                ]
+                .align_y(Center),
+            );
+        }
+        if count > 0 {
             if let Some(summary) = self.sync_summary() {
                 list = list.push(summary);
             }
@@ -1030,23 +1169,13 @@ impl Desk {
                 .spacing(12),
             );
         } else {
-            let query = self.search.trim().to_lowercase();
-            let accounts: Vec<_> = self
-                .sorted()
-                .into_iter()
-                .filter(|a| {
-                    format!("{} {}", a.label, riot_id(a))
-                        .to_lowercase()
-                        .contains(&query)
-                })
-                .collect();
             if !accounts.is_empty() {
                 list = list.push(self.card_grid(&accounts, None));
             }
             if accounts.is_empty() {
                 list = list.push(sub(self.l(
-                    "Aucun compte ne correspond à la recherche.",
-                    "No accounts match your search.",
+                    "Aucun compte ne correspond aux filtres et à la recherche.",
+                    "No accounts match your filters and search.",
                 )));
             }
             if self.data.api_key.is_empty() {
@@ -1615,5 +1744,26 @@ impl Desk {
                 .into();
         }
         list.into()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::sync_age;
+
+    #[test]
+    fn sync_age_handles_time_zones_boundaries_and_missing_timestamps() {
+        let epoch = "1970-01-01T01:00:00+01:00";
+        assert_eq!(sync_age("", 0, false), "Jamais");
+        assert_eq!(sync_age("", 0, true), "Never");
+        assert_eq!(sync_age("invalid", 0, true), "—");
+        assert_eq!(sync_age(epoch, -1, false), "—");
+        assert_eq!(sync_age(epoch, 59, false), "À l’instant");
+        assert_eq!(sync_age(epoch, 60, true), "1 min ago");
+        assert_eq!(sync_age(epoch, 3599, false), "Il y a 59 min");
+        assert_eq!(sync_age(epoch, 3600, true), "1 h ago");
+        assert_eq!(sync_age(epoch, 86399, false), "Il y a 23 h");
+        assert_eq!(sync_age(epoch, 86400, false), "Il y a 1 j");
+        assert_eq!(sync_age(epoch, 172800, true), "2 d ago");
     }
 }

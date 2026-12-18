@@ -96,6 +96,11 @@ enum Msg {
     AutoSync(bool),
     Sort(Sort),
     SyncAll,
+    Scope(sync::Scope),
+    SelectVisible(bool),
+    SelectSync(String, bool),
+    SyncSelected,
+    PauseSync(bool),
     RetryFailed,
     CheckForm,
     CheckUpdates,
@@ -207,6 +212,9 @@ struct Desk {
     active_sync: Option<String>,
     report: sync::Report,
     sort: Sort,
+    scope: sync::Scope,
+    checked: HashSet<String>,
+    sync_paused: bool,
     checking_updates: bool,
     available_update: Option<String>,
     validating: bool,
@@ -322,6 +330,9 @@ fn create_desk(
         active_sync: None,
         report: Default::default(),
         sort: Sort::Default,
+        scope: Default::default(),
+        checked: HashSet::new(),
+        sync_paused: false,
         checking_updates: false,
         available_update: None,
         validating: false,
@@ -587,6 +598,7 @@ impl Desk {
         self.refresh_after_page.remove(id);
         self.syncing.remove(id);
         self.pending_sync.retain(|pending| pending != id);
+        self.checked.remove(id);
         self.forget_report(id);
     }
     fn invalidate(&mut self) {
@@ -1019,6 +1031,17 @@ impl Desk {
             Msg::AutoSync(v) => self.prefs.auto_sync = v,
             Msg::Sort(order) => self.sort = order,
             Msg::SyncAll => self.enqueue_all(),
+            Msg::Scope(scope) => self.scope = scope,
+            Msg::PauseSync(paused) => self.sync_paused = paused,
+            Msg::SelectVisible(v) => self.select_visible(v),
+            Msg::SelectSync(id, v) => {
+                if v && self.account(&id).is_some() {
+                    self.checked.insert(id);
+                } else {
+                    self.checked.remove(&id);
+                }
+            }
+            Msg::SyncSelected => self.sync_selected(),
             Msg::RetryFailed => self.retry_failed(),
             Msg::CheckForm if self.page == Page::Settings && self.filling.is_none() => {
                 self.check_form()
