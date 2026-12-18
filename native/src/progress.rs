@@ -1,6 +1,9 @@
-//! Observed Solo/Duo ladder changes between successful syncs.
-use crate::{model::Account, stats::DIVISIONS};
-use chrono::{DateTime, Datelike, Utc};
+//! Local play sessions and observed Solo/Duo ladder changes between successful syncs.
+use crate::{
+    model::Account,
+    stats::{Game, DIVISIONS},
+};
+use chrono::{DateTime, Datelike, Local, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 
 #[derive(Default, Clone, Serialize, Deserialize)]
@@ -81,17 +84,158 @@ pub fn achieved(a: &Account) -> bool {
         .is_some_and(|(x, y)| x >= y)
 }
 pub fn streak(a: &Account) -> (bool, usize) {
-    let games = a.record.timeline();
-    let mut it = games.iter().rev().filter(|g| g.ended > 0);
-    if let Some(last) = it.next() {
-        (last.win, 1 + it.take_while(|g| g.win == last.win).count())
-    } else {
-        (false, 0)
+    current_streak(
+        a.record
+            .timeline()
+            .into_iter()
+            .rev()
+            .filter(|g| g.ended > 0),
+    )
+    .unwrap_or((false, 0))
+}
+
+fn current_streak<'a>(mut latest_first: impl Iterator<Item = &'a Game>) -> Option<(bool, usize)> {
+    let win = latest_first.next()?.win;
+    Some((win, 1 + latest_first.take_while(|g| g.win == win).count()))
+}
+
+pub struct Session<'a> {
+    pub games: Vec<&'a Game>,
+    pub undated: usize,
+    pub seconds: u64,
+    pub wins: usize,
+    pub streak: Option<(bool, usize)>,
+    pub delta: Option<i32>,
+}
+
+fn local_day(timestamp: i64) -> Option<NaiveDate> {
+    if timestamp <= 0 {
+        return None;
+    }
+    Some(
+        DateTime::from_timestamp(timestamp, 0)?
+            .with_timezone(&Local)
+            .date_naive(),
+    )
+}
+
+fn period_delta(a: &Account, start: NaiveDate, end: NaiveDate) -> Option<i32> {
+    let mut readings = a
+        .progress
+        .points
+        .iter()
+        .copied()
+        .filter(|(t, _)| local_day(*t).is_some_and(|day| (start..=end).contains(&day)));
+    let (mut previous, first) = readings.next()?;
+    let mut last = None;
+    for (t, value) in readings {
+        if t <= previous || !same_year(previous, t) {
+            return None;
+        }
+        // An unranked reading breaks comparability even if the player ranks again.
+        last = Some(value?);
+        previous = t;
+    }
+    last?.checked_sub(first?)
+}
+
+/// The record is already keyed by match ID. Legacy flags without a game cannot
+/// be assigned to a date, so they contribute only to the undated count.
+pub fn session(a: &Account, start: NaiveDate, end: NaiveDate) -> Session<'_> {
+    let mut games = a.record.timeline();
+    let mut undated = a.record.totals().1.saturating_sub(games.len());
+    games.retain(|g| match local_day(g.ended) {
+        Some(day) => (start..=end).contains(&day),
+        None => {
+            undated += 1;
+            false
+        }
+    });
+    games.reverse();
+    Session {
+        undated,
+        seconds: games.iter().map(|g| g.seconds).sum(),
+        wins: games.iter().filter(|g| g.win).count(),
+        streak: current_streak(games.iter().copied()),
+        delta: period_delta(a, start, end),
+        games,
     }
 }
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::Match;
+
+    fn at(day: NaiveDate, hour: u32, minute: u32) -> DateTime<Local> {
+        day.and_hms_opt(hour, minute, 0)
+            .unwrap()
+            .and_local_timezone(Local)
+            .single()
+            .unwrap()
+    }
+
+    #[test]
+    fn local_session_deduplicates_and_counts_undated_results_separately() {
+        let mut a = Account {
+            record: serde_json::from_str(r#"{"results":{"legacy":true}}"#).unwrap(),
+            ..Default::default()
+        };
+        let start = NaiveDate::from_ymd_opt(2026, 2, 10).unwrap();
+        let end = start + chrono::Days::new(6);
+        for (id, ended, win) in [
+            ("previous", at(start.pred_opt().unwrap(), 23, 59), true),
+            ("first", at(start, 0, 0), false),
+            ("next", at(end.succ_opt().unwrap(), 0, 0), true),
+            ("last", at(end, 23, 59), true),
+            ("middle", at(start, 10, 0), true),
+        ] {
+            let game = Match {
+                id: id.into(),
+                ended: ended.to_utc().to_rfc3339(),
+                win,
+                seconds: 900,
+                ..Default::default()
+            };
+            a.record.capture(&[game.clone(), game]);
+        }
+        a.record.capture(&[Match {
+            id: "unknown".into(),
+            win: true,
+            seconds: 1200,
+            ..Default::default()
+        }]);
+        let week = session(&a, start, end);
+        assert_eq!(week.undated, 2);
+        assert_eq!((week.games.len(), week.wins, week.seconds), (3, 2, 2700));
+        assert_eq!(week.games[0].ended, at(end, 23, 59).timestamp());
+        assert_eq!(week.streak, Some((true, 2)));
+        assert_eq!(session(&a, end, end).streak, Some((true, 1)));
+        let empty = session(&a, start.succ_opt().unwrap(), end.pred_opt().unwrap());
+        assert_eq!(
+            (empty.games.len(), empty.undated, empty.streak),
+            (0, 2, None)
+        );
+    }
+
+    #[test]
+    fn session_net_uses_only_comparable_readings_inside_the_period() {
+        let mut a = Account::default();
+        let start = NaiveDate::from_ymd_opt(2026, 12, 28).unwrap();
+        let end = start + chrono::Days::new(2);
+        let new_year = start + chrono::Days::new(6);
+        a.progress.points = vec![
+            (at(start.pred_opt().unwrap(), 12, 0).timestamp(), None),
+            (at(start, 12, 0).timestamp(), Some(510)),
+            (at(start, 13, 0).timestamp(), Some(530)),
+            (at(end, 12, 0).timestamp(), Some(503)),
+            (at(new_year, 12, 0).timestamp(), Some(525)),
+        ];
+        assert_eq!(session(&a, start, end).delta, Some(-7));
+        assert_eq!(session(&a, end, end).delta, None);
+        assert_eq!(session(&a, start, new_year).delta, None);
+        a.progress.points[2].1 = None;
+        assert_eq!(session(&a, start, end).delta, None);
+    }
     #[test]
     fn lp_samples_deduplicate_and_respect_promotions() {
         let mut a = Account::default();

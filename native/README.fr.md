@@ -1,10 +1,10 @@
-# League Desk 0.8.3 pour Windows
+# League Desk 0.8.4 pour Windows
 
 [Guide technique en anglais](README.md)
 
 ## Aperçu
 
-[Télécharger pour Windows x64](https://github.com/Neruaka/LOL-account-Manager/releases/download/v0.8.3/LeagueDesk-0.8.3-Windows-x64.zip) · [Notes de version](https://github.com/Neruaka/LOL-account-Manager/releases/tag/v0.8.3) · [Sélecteur](images/picker-art.png) · [Personnalisation](images/edit.png) · [Paramètres](images/settings081.png)
+[Télécharger pour Windows x64](https://github.com/Neruaka/LOL-account-Manager/releases/download/v0.8.4/LeagueDesk-0.8.4-Windows-x64.zip) · [Notes de version](https://github.com/Neruaka/LOL-account-Manager/releases/tag/v0.8.4) · [Sélecteur](images/picker-art.png) · [Personnalisation](images/edit.png) · [Paramètres](images/settings081.png)
 
 ![Tableau de bord avec quatre profils fictifs](images/art.png)
 
@@ -38,6 +38,14 @@ Dans la liste des comptes, choisis **Échecs** ou **Jamais synchronisés**, puis
 **Pause** laisse finir la synchronisation en cours. **Reprendre** respecte le délai imposé par Riot et le blocage éventuel de la clé. La pause et la sélection sont temporaires. Les cartes indiquent l’ancienneté des données et la fiche affiche la date de synchronisation.
 
 ![Exemple sur données fictives](images/v083.png)
+
+## Bilan de session et calendrier interactif
+
+Dans **Progression → Activité**, clique sur une case pour ouvrir les parties terminées ce jour-là, en heure locale. **Aujourd’hui** revient au jour courant. **7 derniers jours** inclut aujourd’hui et les six jours précédents. Le bilan sous le calendrier regroupe tous les comptes et compte une partie une fois par profil.
+
+Les séries et les PL nets sont propres à chaque profil. Le bilan affiche le temps de jeu connu et signale les résultats sans date à part. Les PL comparent le premier et le dernier relevé de la période. Un passage non classé ou un changement d’année UTC interrompt la comparaison. Aucune variation n’est attribuée à une partie précise.
+
+![Exemple sur données fictives](images/v084.png)
 
 ## Progression
 

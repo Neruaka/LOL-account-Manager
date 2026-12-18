@@ -1,16 +1,16 @@
 # League Desk · LoL Account Manager
 
-A Windows desktop manager for your own League of Legends profiles. This branch contains the native Rust application **0.8.3** alongside the original Tauri application. Both use local storage and have separate databases.
+A Windows desktop manager for your own League of Legends profiles. This branch contains the native Rust application **0.8.4** alongside the original Tauri application. Both use local storage and have separate databases.
 
-[Changes](docs/releases/v0.8.3.md) · [Roadmap in French](docs/feuille-de-route.md)
+[Changes](docs/releases/v0.8.4.md) · [Roadmap in French](docs/feuille-de-route.md)
 
 Use **Settings → Check form** to check whether Windows can access the Riot sign-in form without typing or submitting anything. The client must be in the foreground. See [troubleshooting](native/README.md#experimental-windows-form-filling).
 
 [Guide en français](native/README.fr.md) · [Native application guide](native/README.md) · [Original app and migration](docs/legacy.md)
 
-## League Desk 0.8.3 for Windows x64
+## League Desk 0.8.4 for Windows x64
 
-[Download the portable ZIP](https://github.com/Neruaka/LOL-account-Manager/releases/download/v0.8.3/LeagueDesk-0.8.3-Windows-x64.zip) · [Release notes and SHA-256](https://github.com/Neruaka/LOL-account-Manager/releases/tag/v0.8.3) · [French guide](native/README.fr.md)
+[Download the portable ZIP](https://github.com/Neruaka/LOL-account-Manager/releases/download/v0.8.4/LeagueDesk-0.8.4-Windows-x64.zip) · [Release notes and SHA-256](https://github.com/Neruaka/LOL-account-Manager/releases/tag/v0.8.4) · [French guide](native/README.fr.md)
 
 Extract the archive, keep both executables together and open **league-desk.exe**. Use **Play League.exe** to choose an account before starting Riot Client. The portable builds are unsigned. The screenshots use fictional profiles and results.
 
@@ -33,6 +33,14 @@ Filter accounts by failed syncs or profiles that have never synced. Check indivi
 **Pause** lets the current sync finish. **Resume** respects Riot’s waiting period and key restrictions. Pause and selection apply to this session. Cards show how old the data is. Open a profile for the sync date.
 
 ![Example with fictional profiles](native/images/v083-en.png)
+
+## Session report and interactive calendar
+
+Under **Progress → Activity**, choose a calendar cell to inspect games that ended on that local date. **Today** returns to the current day. **Last 7 days** includes today and the previous six days. The report below the calendar counts each game once per profile across all accounts.
+
+Streaks and net LP are per profile. The report sums known play time and lists undated results separately. Net LP compares the first and last readings in the period. An unranked reading or a change of UTC year breaks the comparison. No LP change is assigned to an individual game.
+
+![Example with fictional profiles](native/images/v084-en.png)
 
 ## Progress dashboard
 

@@ -7,6 +7,8 @@ use super::*;
 mod champion_ui;
 #[path = "dashboard.rs"]
 mod dashboard;
+#[path = "session_ui.rs"]
+mod session_ui;
 use iced::{
     font::Weight,
     widget::{

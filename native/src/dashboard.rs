@@ -141,6 +141,7 @@ impl Desk {
     fn activity(&self) -> El<'static> {
         let today = Local::now().date_naive();
         let start = today - Duration::days(12 * 7 + today.weekday().num_days_from_monday() as i64);
+        let last_day = today.signed_duration_since(start).num_days();
         let mut counts = [0usize; 91];
         for a in &self.data.accounts {
             for g in a.record.timeline() {
@@ -150,7 +151,7 @@ impl Desk {
                         .date_naive()
                         .signed_duration_since(start)
                         .num_days();
-                    if (0..91).contains(&i) {
+                    if (0..=last_day).contains(&i) {
                         counts[i as usize] += 1;
                     }
                 }
@@ -162,29 +163,60 @@ impl Desk {
             for d in 0..7 {
                 let i = w * 7 + d;
                 let date = start + Duration::days(i as i64);
-                let color = if date > today {
-                    PANEL
-                } else {
-                    match counts[i] {
-                        0 => 0x233349,
-                        1 => 0x20565C,
-                        2..=3 => 0x25857C,
-                        4..=6 => 0x39B79D,
-                        _ => MINT,
-                    }
+                if date > today {
+                    days = days.push(vertical_space().height(14));
+                    continue;
+                }
+                let color = match counts[i] {
+                    0 => 0x233349,
+                    1 => 0x20565C,
+                    2..=3 => 0x25857C,
+                    4..=6 => 0x39B79D,
+                    _ => MINT,
                 };
-                let cell = container(horizontal_space())
+                let selected = if self.session_week {
+                    date >= today - Duration::days(6)
+                } else {
+                    date == self.session_day.unwrap_or(today)
+                };
+                let cell = button(horizontal_space())
                     .width(Fill)
                     .height(14)
-                    .style(move |_| surface(color, if date == today { HI } else { color }, 3.));
+                    .padding(0)
+                    .style(move |_, status| {
+                        let hovered =
+                            matches!(status, button::Status::Hovered | button::Status::Pressed);
+                        let outline = if hovered {
+                            HI
+                        } else if selected {
+                            GOLD
+                        } else if date == today {
+                            HI
+                        } else {
+                            color
+                        };
+                        button::Style {
+                            background: Some(col(color).into()),
+                            border: Border {
+                                width: if selected || hovered { 2. } else { 1. },
+                                ..edge(outline, 3.)
+                            },
+                            ..Default::default()
+                        }
+                    })
+                    .on_press(Msg::Session(Some(date)));
                 days = days.push(tooltip(
                     cell,
                     container(label(
                         format!(
                             "{}   ·   {} {}",
-                            date.format("%d/%m"),
+                            date.format(self.l("%d/%m/%Y", "%d %b %Y")),
                             counts[i],
-                            self.l("parties", "games")
+                            if counts[i] == 1 {
+                                self.l("partie", "game")
+                            } else {
+                                self.l("parties", "games")
+                            }
                         ),
                         13,
                         HI,
@@ -198,6 +230,12 @@ impl Desk {
             weeks = weeks.push(days);
         }
         let games = counts.iter().sum::<usize>();
+        let period = |caption: &str, active, msg| {
+            button(label(caption, 12, if active { MINT } else { HI }, true))
+                .padding([7, 9])
+                .style(style(if active { 5 } else { 0 }))
+                .on_press(msg)
+        };
         tile(
             column![
                 h(self.l("Activité", "Activity"), 18),
@@ -213,9 +251,22 @@ impl Desk {
                     12,
                     MINT,
                     true
-                )
+                ),
+                row![
+                    period(
+                        self.l("Aujourd’hui", "Today"),
+                        !self.session_week && self.session_day.is_none(),
+                        Msg::Session(None)
+                    ),
+                    period(
+                        self.l("7 derniers jours", "Last 7 days"),
+                        self.session_week,
+                        Msg::SessionWeek
+                    )
+                ]
+                .spacing(6)
             ]
-            .spacing(11),
+            .spacing(8),
         )
     }
     fn curve(&self, a: &Account) -> El<'static> {
@@ -411,6 +462,7 @@ impl Desk {
             ]
             .spacing(12),
         );
+        page = page.push(self.session_panel());
         page=page.push(sub(self.l("Les PL sont mesurés entre synchronisations. Le temps de jeu cumule les parties connues de tous les comptes.","LP changes are measured between syncs. Play time sums recorded games across all profiles.")));
         page = page.push(h(self.l("Comparer les comptes", "Compare accounts"), 20));
         let cols = |fields: [String; 5], head: bool, selected: bool| {
