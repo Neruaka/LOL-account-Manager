@@ -1,10 +1,10 @@
-# League Desk 0.8.2 pour Windows
+# League Desk 0.8.3 pour Windows
 
 [Guide technique en anglais](README.md)
 
 ## Aperçu
 
-[Télécharger pour Windows x64](https://github.com/Neruaka/LOL-account-Manager/releases/download/v0.8.2/LeagueDesk-0.8.2-Windows-x64.zip) · [Notes de version](https://github.com/Neruaka/LOL-account-Manager/releases/tag/v0.8.2) · [Sélecteur](images/picker-art.png) · [Personnalisation](images/edit.png) · [Paramètres](images/settings081.png)
+[Télécharger pour Windows x64](https://github.com/Neruaka/LOL-account-Manager/releases/download/v0.8.3/LeagueDesk-0.8.3-Windows-x64.zip) · [Notes de version](https://github.com/Neruaka/LOL-account-Manager/releases/tag/v0.8.3) · [Sélecteur](images/picker-art.png) · [Personnalisation](images/edit.png) · [Paramètres](images/settings081.png)
 
 ![Tableau de bord avec quatre profils fictifs](images/art.png)
 
@@ -30,6 +30,14 @@ Dans **Play League → Par champion**, tape un nom complet ou choisis une sugges
 Le taux de victoire départage les profils, puis le nombre de parties. Avec Evelynn, 30 victoires en 50 parties passent devant une seule victoire en une partie au seuil de 10. Compare le KDA et la dernière date connue, puis choisis explicitement le profil avec Entrée ou la souris. **Par profil** rétablit la recherche habituelle.
 
 ![Exemple sur données fictives](images/v082.png)
+
+## Synchronisation à la carte
+
+Dans la liste des comptes, choisis **Échecs** ou **Jamais synchronisés**, puis coche des profils ou **Visibles**. Le bouton **Synchroniser (n)** inclut les profils cochés avant un changement de filtre. Chaque compte apparaît une seule fois dans la file.
+
+**Pause** laisse finir la synchronisation en cours. **Reprendre** respecte le délai imposé par Riot et le blocage éventuel de la clé. La pause et la sélection sont temporaires. Les cartes indiquent l’ancienneté des données et la fiche affiche la date de synchronisation.
+
+![Exemple sur données fictives](images/v083.png)
 
 ## Progression
 

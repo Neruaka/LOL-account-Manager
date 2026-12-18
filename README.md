@@ -1,16 +1,16 @@
 # League Desk · LoL Account Manager
 
-A Windows desktop manager for your own League of Legends profiles. This branch contains the native Rust application **0.8.2** alongside the original Tauri application. Both use local storage and have separate databases.
+A Windows desktop manager for your own League of Legends profiles. This branch contains the native Rust application **0.8.3** alongside the original Tauri application. Both use local storage and have separate databases.
 
-[Changes](docs/releases/v0.8.2.md) · [Roadmap in French](docs/feuille-de-route.md)
+[Changes](docs/releases/v0.8.3.md) · [Roadmap in French](docs/feuille-de-route.md)
 
 Use **Settings → Check form** to check whether Windows can access the Riot sign-in form without typing or submitting anything. The client must be in the foreground. See [troubleshooting](native/README.md#experimental-windows-form-filling).
 
 [Guide en français](native/README.fr.md) · [Native application guide](native/README.md) · [Original app and migration](docs/legacy.md)
 
-## League Desk 0.8.2 for Windows x64
+## League Desk 0.8.3 for Windows x64
 
-[Download the portable ZIP](https://github.com/Neruaka/LOL-account-Manager/releases/download/v0.8.2/LeagueDesk-0.8.2-Windows-x64.zip) · [Release notes and SHA-256](https://github.com/Neruaka/LOL-account-Manager/releases/tag/v0.8.2) · [French guide](native/README.fr.md)
+[Download the portable ZIP](https://github.com/Neruaka/LOL-account-Manager/releases/download/v0.8.3/LeagueDesk-0.8.3-Windows-x64.zip) · [Release notes and SHA-256](https://github.com/Neruaka/LOL-account-Manager/releases/tag/v0.8.3) · [French guide](native/README.fr.md)
 
 Extract the archive, keep both executables together and open **league-desk.exe**. Use **Play League.exe** to choose an account before starting Riot Client. The portable builds are unsigned. The screenshots use fictional profiles and results.
 
@@ -25,6 +25,14 @@ Extract the archive, keep both executables together and open **league-desk.exe**
 In **Play League → By champion**, type a full name or pick a suggestion. Choose all time or the last 7, 30 or 90 days. The minimum defaults to 10 games. Smaller samples stay selectable below the ranking. Win rate comes first, then game count. Compare KDA and the last known date before choosing with Enter or a click. **By profile** returns to the usual search.
 
 ![Example with fictional profiles](native/images/v082-en.png)
+
+## Selective sync
+
+Filter accounts by failed syncs or profiles that have never synced. Check individual profiles or all visible results. The sync count includes selections hidden by a later filter. Each profile enters the queue once.
+
+**Pause** lets the current sync finish. **Resume** respects Riot’s waiting period and key restrictions. Pause and selection apply to this session. Cards show how old the data is. Open a profile for the sync date.
+
+![Example with fictional profiles](native/images/v083-en.png)
 
 ## Progress dashboard
 

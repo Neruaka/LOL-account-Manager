@@ -16,6 +16,14 @@ pub enum Sort {
     Recent,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Scope {
+    #[default]
+    All,
+    Failed,
+    Never,
+}
+
 impl Desk {
     pub fn picker_accounts(&self) -> Vec<&Account> {
         let mut accounts: Vec<_> = self.data.accounts.iter().collect();
@@ -41,6 +49,60 @@ impl Desk {
             }),
         }
         accounts
+    }
+
+    pub fn visible_accounts(&self) -> Vec<&Account> {
+        let query = self.search.trim().to_lowercase();
+        self.sorted()
+            .into_iter()
+            .filter(|a| match self.scope {
+                Scope::All => true,
+                Scope::Failed => self.sync_status(&a.id) == Status::Failed,
+                Scope::Never => a.last_sync.is_empty(),
+            })
+            .filter(|a| {
+                query.is_empty()
+                    || format!("{} {}#{}   ·   {}", a.label, a.name, a.tag, a.region)
+                        .to_lowercase()
+                        .contains(&query)
+            })
+            .collect()
+    }
+
+    pub fn select_visible(&mut self, checked: bool) {
+        let ids: Vec<_> = self
+            .visible_accounts()
+            .iter()
+            .map(|a| a.id.clone())
+            .collect();
+        for id in ids {
+            if checked {
+                self.checked.insert(id);
+            } else {
+                self.checked.remove(&id);
+            }
+        }
+    }
+
+    pub fn sync_selected(&mut self) {
+        if self.checked.is_empty() {
+            return;
+        }
+        if self.data.api_key.is_empty() {
+            self.notify("Add a Riot API key in Settings to sync.", true);
+            return;
+        }
+        // Keep the display order, including checked profiles hidden by a filter.
+        let checked = std::mem::take(&mut self.checked);
+        let ids: Vec<_> = self
+            .sorted()
+            .into_iter()
+            .filter(|a| checked.contains(&a.id))
+            .map(|a| a.id.clone())
+            .collect();
+        for id in ids {
+            self.enqueue_sync(id);
+        }
     }
 
     pub fn enqueue_all(&mut self) {
@@ -92,6 +154,7 @@ impl Desk {
 
     pub(super) fn next_sync(&mut self) -> Option<Account> {
         if self.active_sync.is_some()
+            || self.sync_paused
             || self.data.api_key.is_empty()
             || self.key_denied
             || self.validating
@@ -304,6 +367,84 @@ mod tests {
         ))
         .unwrap();
         let _ = d.tick();
+    }
+
+    #[test]
+    fn selection_survives_filters_and_queues_three_unique_jobs() {
+        let mut d = fixture();
+        d.data.accounts[0].label = "Équipe".into();
+        d.data.accounts[1].name = "Fixture".into();
+        d.data.accounts[1].tag = "Test".into();
+        d.data.accounts[1].last_sync = "2026-01-01T00:00:00Z".into();
+        d.sort = Sort::Region;
+        let _ = d.update(Msg::Scope(Scope::Never));
+        let _ = d.update(Msg::SelectVisible(true));
+        assert_eq!(d.checked.len(), 2);
+        d.search = "  ÉQUIPE ".into();
+        let _ = d.update(Msg::SelectVisible(false));
+        assert_eq!(d.checked.len(), 1);
+        assert!(d.checked.contains("2"));
+        d.search = "fixture#test".into();
+        assert!(d.visible_accounts().is_empty());
+        let _ = d.update(Msg::Scope(Scope::All));
+        let _ = d.update(Msg::SelectVisible(true));
+        let _ = d.update(Msg::SelectSync("0".into(), true));
+        assert_eq!(d.checked.len(), 3);
+        let _ = d.update(Msg::SyncSelected);
+        assert!(d.checked.is_empty());
+        d.search.clear();
+        d.select_visible(true);
+        d.sync_selected();
+        assert_eq!(d.pending_sync.len(), 3);
+        for id in ["1", "0", "2"] {
+            let job = begin(&mut d);
+            assert_eq!(job.id, id);
+            if id == "0" {
+                reply(&mut d, id, Err("offline".into()));
+            } else {
+                reply(&mut d, id, Ok(job));
+            }
+        }
+        d.scope = Scope::Failed;
+        d.select_visible(true);
+        assert_eq!(d.checked.len(), 1);
+        assert!(d.checked.contains("0"));
+    }
+
+    #[test]
+    fn manual_pause_finishes_active_job_and_survives_key_validation() {
+        use crate::keys::Purpose;
+        let mut d = fixture();
+        d.data.open_portal = false;
+        let key = std::mem::take(&mut d.data.api_key);
+        d.select_visible(true);
+        d.sync_selected();
+        assert_eq!(d.checked.len(), 3);
+        assert!(d.pending_sync.is_empty());
+        d.data.api_key = key;
+        d.sync_selected();
+        let job = begin(&mut d);
+        let id = job.id.clone();
+        let _ = d.update(Msg::PauseSync(true));
+        reply(&mut d, &id, Ok(job));
+        assert_eq!(d.sync_status(&id), Status::Success);
+        d.validating = false;
+        assert!(d.next_sync().is_none());
+        assert_eq!(d.pending_sync.len(), 2);
+
+        d.deny_key();
+        let _ = d.update(Msg::PauseSync(false));
+        assert!(d.next_sync().is_none());
+        assert_eq!(d.resume_sync.len(), 2);
+        let _ = d.update(Msg::PauseSync(true));
+        let ticket = d.keys.begin(Purpose::Preview);
+        d.finish_key(ticket, Purpose::Preview, d.data.api_key.clone(), Ok(()));
+        assert!(!d.key_denied);
+        assert!(d.next_sync().is_none());
+        assert_eq!(d.pending_sync.len(), 2);
+        let _ = d.update(Msg::PauseSync(false));
+        assert!(d.next_sync().is_some());
+        assert_eq!(d.pending_sync.len(), 1);
     }
 
     #[test]

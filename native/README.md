@@ -1,4 +1,4 @@
-# League Desk 0.8.2 for Windows
+# League Desk 0.8.3 for Windows
 
 [Guide en français](README.fr.md)
 
@@ -6,7 +6,7 @@ League Desk is a local profile manager built with Rust, Iced and SQLite. You can
 
 ## Screenshots
 
-[Download for Windows x64](https://github.com/Neruaka/LOL-account-Manager/releases/download/v0.8.2/LeagueDesk-0.8.2-Windows-x64.zip) · [Release notes](https://github.com/Neruaka/LOL-account-Manager/releases/tag/v0.8.2) · [Picker](images/picker-en.png) · [Customization](images/edit-en.png) · [Settings](images/settings081-en.png)
+[Download for Windows x64](https://github.com/Neruaka/LOL-account-Manager/releases/download/v0.8.3/LeagueDesk-0.8.3-Windows-x64.zip) · [Release notes](https://github.com/Neruaka/LOL-account-Manager/releases/tag/v0.8.3) · [Picker](images/picker-en.png) · [Customization](images/edit-en.png) · [Settings](images/settings081-en.png)
 
 ![Dashboard with fictional profiles and match results](images/art-en.png)
 
@@ -29,6 +29,14 @@ League Desk is a local profile manager built with Rust, Iced and SQLite. You can
 In **Play League → By champion**, type a full name or pick a suggestion. Choose all time or the last 7, 30 or 90 days. The minimum defaults to 10 games. Smaller samples stay selectable below the ranking. Win rate comes first, then game count. Compare KDA and the last known date before choosing with Enter or a click. **By profile** returns to the usual search.
 
 ![Example with fictional profiles](images/v082-en.png)
+
+## Selective sync
+
+Filter accounts by failed syncs or profiles that have never synced. Check individual profiles or all visible results. The sync count includes selections hidden by a later filter. Each profile enters the queue once.
+
+**Pause** lets the current sync finish. **Resume** respects Riot’s waiting period and key restrictions. Pause and selection apply to this session. Cards show how old the data is. Open a profile for the sync date.
+
+![Example with fictional profiles](images/v083-en.png)
 
 ## Progress
 
