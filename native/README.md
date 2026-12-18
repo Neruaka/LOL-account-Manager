@@ -1,4 +1,4 @@
-# League Desk 0.8.4 for Windows
+# League Desk 0.8.5 for Windows
 
 [Guide en français](README.fr.md)
 
@@ -6,7 +6,7 @@ League Desk is a local profile manager built with Rust, Iced and SQLite. You can
 
 ## Screenshots
 
-[Download for Windows x64](https://github.com/Neruaka/LOL-account-Manager/releases/download/v0.8.4/LeagueDesk-0.8.4-Windows-x64.zip) · [Release notes](https://github.com/Neruaka/LOL-account-Manager/releases/tag/v0.8.4) · [Picker](images/picker-en.png) · [Customization](images/edit-en.png) · [Settings](images/settings081-en.png)
+[Download for Windows x64](https://github.com/Neruaka/LOL-account-Manager/releases/download/v0.8.5/LeagueDesk-0.8.5-Windows-x64.zip) · [Release notes](https://github.com/Neruaka/LOL-account-Manager/releases/tag/v0.8.5) · [Picker](images/picker-en.png) · [Customization](images/edit-en.png) · [Settings](images/settings081-en.png)
 
 ![Dashboard with fictional profiles and match results](images/art-en.png)
 
@@ -45,6 +45,16 @@ Under **Progress → Activity**, choose a calendar cell to inspect games that en
 Streaks and net LP are per profile. The report sums known play time and lists undated results separately. Net LP compares the first and last readings in the period. An unranked reading or a change of UTC year breaks the comparison. No LP change is assigned to an individual game.
 
 ![Example with fictional profiles](images/v084-en.png)
+
+## Streamer mode
+
+Enable **Settings → Streamer mode** before sharing your screen. The setting takes effect immediately and is saved in the vault. Profiles become **Account 01**, **Account 02** and so on in vault order. Search by alias or region. The live scout numbers other players.
+
+League Desk hides identities, profile icons, login fields, the API key, the client path and error details. Switching modes clears searches. Turn the mode off while off stream to add or edit an account or copy its credentials.
+
+This only affects League Desk. Ranks, champions, regions, results and text you type into search remain visible. Riot windows and existing clipboard contents are unaffected.
+
+![Example with fictional profiles](images/v085-en.png)
 
 ## Progress
 

@@ -371,7 +371,11 @@ impl Desk {
             .map(|x| {
                 Choice(
                     x.id.clone(),
-                    format!("{}   ·   {}#{}", title(x), x.name, x.tag),
+                    if self.data.streamer {
+                        self.profile_id(x)
+                    } else {
+                        format!("{}   ·   {}#{}", self.profile_name(x), x.name, x.tag)
+                    },
                 )
             })
             .collect();
@@ -430,7 +434,7 @@ impl Desk {
                 metric(
                     self.l("GAINS ET PERTES", "GAINS AND LOSSES"),
                     delta,
-                    format!("{unit}   ·   {}", title(a)),
+                    format!("{unit}   ·   {}", self.profile_name(a)),
                     MINT,
                     SEA
                 ),
@@ -519,7 +523,7 @@ impl Desk {
             };
             let row = cols(
                 [
-                    title(x),
+                    self.profile_name(x),
                     self.tr(&x.rank),
                     delta,
                     stats::rate(t.wins, t.games, self.data.english),

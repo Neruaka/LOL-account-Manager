@@ -43,7 +43,12 @@ impl crate::Desk {
             return;
         };
         self.form_result = None;
-        self.start_form(self.prefs.path.clone(), timeout, None);
+        let path = if self.data.streamer {
+            &self.data.client_path
+        } else {
+            &self.prefs.path
+        };
+        self.start_form(path.clone(), timeout, None);
     }
     pub fn begin_fill(&mut self, id: &str) {
         let Some(profile) = self.account(id).filter(|a| a.autofill) else {

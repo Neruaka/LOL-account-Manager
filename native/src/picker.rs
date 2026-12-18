@@ -14,23 +14,6 @@ struct Entry<'a> {
     performance: Option<(stats::Totals, Option<i64>)>,
 }
 
-fn matches(a: &Account, query: &str) -> bool {
-    let words = query.to_lowercase();
-    if words.trim().is_empty() {
-        return true;
-    }
-    let fields = format!(
-        "{} {}#{} {} {}",
-        a.label,
-        a.name,
-        a.tag,
-        a.region,
-        a.matches.first().map_or("", |m| m.champion.as_str())
-    )
-    .to_lowercase();
-    words.split_whitespace().all(|word| fields.contains(word))
-}
-
 fn scroll(index: usize) -> Task<Msg> {
     scrollable::scroll_to(
         scrollable::Id::new(LIST),
@@ -59,9 +42,17 @@ impl Desk {
             })
             .collect();
         }
+        let query = self.picker_query.trim().to_lowercase();
         accounts
             .into_iter()
-            .filter(|a| matches(a, &self.picker_query))
+            .filter(|a| {
+                if query.is_empty() {
+                    return true;
+                }
+                let champion = a.matches.first().map_or("", |m| m.champion.as_str());
+                let fields = format!("{} {champion}", self.profile_search_fields(a)).to_lowercase();
+                query.split_whitespace().all(|word| fields.contains(word))
+            })
             .map(|account| Entry {
                 account,
                 performance: None,
@@ -262,7 +253,8 @@ impl Desk {
     fn picker_card(&self, entry: Entry<'_>, i: usize, active: bool) -> El<'static> {
         let a = entry.account;
         let (fg, _) = accent(a);
-        let mut name = row![h(short(&title(a), 16), 16), horizontal_space()].align_y(Center);
+        let mut name =
+            row![h(short(&self.profile_name(a), 16), 16), horizontal_space()].align_y(Center);
         let mode = if a.autofill {
             if a.submit_login {
                 self.l("Saisie et connexion", "Autofill + sign in")
@@ -277,7 +269,8 @@ impl Desk {
         if !mode.is_empty() {
             name = name.push(label(mode, 12, MINT, true));
         }
-        let mut details = column![name, label(riot_id(a), 12, SOFT, false)]
+        let subtitle = self.profile_subtitle(a);
+        let mut details = column![name, label(subtitle, 12, SOFT, false)]
             .spacing(4)
             .width(Fill);
         if let Some((totals, last)) = entry.performance {
@@ -388,6 +381,11 @@ impl Desk {
         let search = text_input(
             if self.picker_champion {
                 self.l("Nom du champion", "Champion name")
+            } else if self.data.streamer {
+                self.l(
+                    "Alias, région ou dernier champion",
+                    "Alias, region or last champion",
+                )
             } else {
                 self.l(
                     "Profil, Riot ID, région ou dernier champion",
@@ -585,6 +583,32 @@ mod tests {
         assert!(d.picker_results().is_empty());
         let _ = d.picker_key(Key::Named(Named::ArrowDown));
         assert_eq!(d.picker_cursor, 0);
+    }
+
+    #[test]
+    fn streamer_picker_matches_alias_region_and_champions_only() {
+        let mut d = fixture();
+        d.data.streamer = true;
+        d.data.accounts[0].record.capture(&[model::Match {
+            id: "demo".into(),
+            champion: "Evelynn".into(),
+            ..Default::default()
+        }]);
+        for (english, alias) in [(false, "compte 01"), (true, "account 01")] {
+            d.data.english = english;
+            for query in ["sample", "player", "test", "player 0#test"] {
+                let _ = d.picker_filter(query.into());
+                assert!(d.picker_results().is_empty());
+            }
+            let _ = d.picker_filter(format!("{alias} euw1 EVE"));
+            assert_eq!(d.picker_results().len(), 1);
+            assert_eq!(d.picker_results()[0].account.id, "0");
+            let _ = d.update(Msg::PickerChampion(true));
+            let _ = d.picker_filter("Evelynn".into());
+            assert_eq!(d.picker_results()[0].account.id, "0");
+            let _ = d.update(Msg::PickerChampion(false));
+        }
+        assert!(d.picked.is_empty());
     }
 
     #[test]

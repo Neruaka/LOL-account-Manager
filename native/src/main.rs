@@ -6,6 +6,7 @@ mod keys;
 mod lang;
 mod launcher;
 mod model;
+mod privacy;
 mod progress;
 mod recent;
 #[cfg(test)]
@@ -83,6 +84,7 @@ enum Msg {
     Tick,
     Frame(Instant),
     English(bool),
+    Streamer(bool),
     Accent(u8),
     Open(Win),
     Closed(Id),
@@ -857,6 +859,8 @@ impl Desk {
                 self.progress =
                     (now.saturating_duration_since(self.animation).as_secs_f32() / 0.24).min(1.);
             }
+            Msg::Streamer(enabled) => self.set_streamer(enabled),
+            Msg::Copy(..) | Msg::ShowPassword(_) | Msg::Save if self.data.streamer => {}
             Msg::English(english) => {
                 let mut d = self.data.clone();
                 d.english = english;
@@ -1195,8 +1199,13 @@ impl Desk {
                 d.auto_sync = self.prefs.auto_sync;
                 d.companion = self.prefs.companion;
                 d.open_portal = self.prefs.open_portal;
-                d.client_path = self.prefs.path.trim().into();
-                let candidate = self.prefs.key.trim().to_owned();
+                // Saving visible preferences must not apply hidden drafts.
+                let candidate = if d.streamer {
+                    d.api_key.clone()
+                } else {
+                    d.client_path = self.prefs.path.trim().into();
+                    self.prefs.key.trim().to_owned()
+                };
                 let changed = candidate != d.api_key;
                 if candidate.is_empty() {
                     d.api_key.clear();
@@ -1224,7 +1233,12 @@ impl Desk {
                 }
             }
             Msg::Validate => {
-                self.check_key(self.prefs.key.trim().to_owned(), keys::Purpose::Preview);
+                let key = if self.data.streamer {
+                    &self.data.api_key
+                } else {
+                    &self.prefs.key
+                };
+                self.check_key(key.trim().to_owned(), keys::Purpose::Preview);
             }
             Msg::PasteKey => return iced::clipboard::read().map(Msg::ClipboardKey),
             Msg::ClipboardKey(value) => {
@@ -1256,6 +1270,7 @@ impl Desk {
                         old.watch = self.data.watch;
                         old.auto_sync = self.data.auto_sync;
                         old.english = self.data.english;
+                        old.streamer = self.data.streamer;
                         old.sign_in_seconds = self.data.sign_in_seconds;
                         old.client_path = self.data.client_path.clone();
                         if !self.data.api_key.is_empty() {

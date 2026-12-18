@@ -16,6 +16,7 @@ pub struct Data {
     pub open_portal: bool,
     pub sign_in_seconds: u64,
     pub english: bool,
+    pub streamer: bool,
 }
 
 #[derive(Clone, Default, Serialize, Deserialize)]

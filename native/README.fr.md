@@ -1,10 +1,10 @@
-# League Desk 0.8.4 pour Windows
+# League Desk 0.8.5 pour Windows
 
 [Guide technique en anglais](README.md)
 
 ## Aperçu
 
-[Télécharger pour Windows x64](https://github.com/Neruaka/LOL-account-Manager/releases/download/v0.8.4/LeagueDesk-0.8.4-Windows-x64.zip) · [Notes de version](https://github.com/Neruaka/LOL-account-Manager/releases/tag/v0.8.4) · [Sélecteur](images/picker-art.png) · [Personnalisation](images/edit.png) · [Paramètres](images/settings081.png)
+[Télécharger pour Windows x64](https://github.com/Neruaka/LOL-account-Manager/releases/download/v0.8.5/LeagueDesk-0.8.5-Windows-x64.zip) · [Notes de version](https://github.com/Neruaka/LOL-account-Manager/releases/tag/v0.8.5) · [Sélecteur](images/picker-art.png) · [Personnalisation](images/edit.png) · [Paramètres](images/settings081.png)
 
 ![Tableau de bord avec quatre profils fictifs](images/art.png)
 
@@ -46,6 +46,16 @@ Dans **Progression → Activité**, clique sur une case pour ouvrir les parties 
 Les séries et les PL nets sont propres à chaque profil. Le bilan affiche le temps de jeu connu et signale les résultats sans date à part. Les PL comparent le premier et le dernier relevé de la période. Un passage non classé ou un changement d’année UTC interrompt la comparaison. Aucune variation n’est attribuée à une partie précise.
 
 ![Exemple sur données fictives](images/v084.png)
+
+## Mode streamer
+
+Active **Paramètres → Mode streamer** avant de partager ton écran. Le réglage s’applique immédiatement et reste enregistré dans le coffre. Les profils deviennent **Compte 01**, **Compte 02**… selon leur ordre dans le coffre. La recherche par alias ou région reste disponible. Le scout numérote les autres joueurs.
+
+League Desk masque les identifiants, les icônes de profil, les champs de connexion, la clé API, le chemin du client et le détail des erreurs. Les recherches sont effacées au changement de mode. Désactive le mode hors diffusion pour ajouter ou modifier un compte ou copier ses identifiants.
+
+Le mode agit uniquement dans League Desk. Les rangs, champions, régions et résultats restent visibles. Le texte que tu tapes dans la recherche reste visible. Les fenêtres Riot et le contenu déjà présent dans le presse-papiers restent indépendants.
+
+![Exemple sur données fictives](images/v085.png)
 
 ## Progression
 
