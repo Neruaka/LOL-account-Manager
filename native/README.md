@@ -1,4 +1,4 @@
-# League Desk 0.8.1 for Windows
+# League Desk 0.8.2 for Windows
 
 [Guide en français](README.fr.md)
 
@@ -6,7 +6,7 @@ League Desk is a local profile manager built with Rust, Iced and SQLite. You can
 
 ## Screenshots
 
-[Download for Windows x64](https://github.com/Neruaka/LOL-account-Manager/releases/download/v0.8.1/LeagueDesk-0.8.1-Windows-x64.zip) · [Release notes](https://github.com/Neruaka/LOL-account-Manager/releases/tag/v0.8.1) · [Picker](images/picker-en.png) · [Customization](images/edit-en.png) · [Settings](images/settings081-en.png)
+[Download for Windows x64](https://github.com/Neruaka/LOL-account-Manager/releases/download/v0.8.2/LeagueDesk-0.8.2-Windows-x64.zip) · [Release notes](https://github.com/Neruaka/LOL-account-Manager/releases/tag/v0.8.2) · [Picker](images/picker-en.png) · [Customization](images/edit-en.png) · [Settings](images/settings081-en.png)
 
 ![Dashboard with fictional profiles and match results](images/art-en.png)
 
@@ -23,6 +23,12 @@ League Desk is a local profile manager built with Rust, Iced and SQLite. You can
 3. Choose **Play League** and select a profile. You can also use keys **1–9** or the tray menu. **Esc** dismisses the picker. If the launcher cannot be found, set the full local path to `RiotClientServices.exe` in **Settings**.
 4. Sign in through Riot Client and check the active Riot ID before clicking **Play**. [Riot's client FAQ](https://support.riotgames.com/en-us/riot/client/riot-client-faq) explains the PC launch flow.
 5. The manager stays in the tray when closed. Left-click the icon to open it. Right-click for **Choose account**, **Open manager** or **Quit**. It does not change Windows startup or existing shortcuts.
+
+## Champion picker
+
+In **Play League → By champion**, type a full name or pick a suggestion. Choose all time or the last 7, 30 or 90 days. The minimum defaults to 10 games. Smaller samples stay selectable below the ranking. Win rate comes first, then game count. Compare KDA and the last known date before choosing with Enter or a click. **By profile** returns to the usual search.
+
+![Example with fictional profiles](images/v082-en.png)
 
 ## Progress
 

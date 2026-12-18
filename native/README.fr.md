@@ -1,10 +1,10 @@
-# League Desk 0.8.1 pour Windows
+# League Desk 0.8.2 pour Windows
 
 [Guide technique en anglais](README.md)
 
 ## Aperçu
 
-[Télécharger pour Windows x64](https://github.com/Neruaka/LOL-account-Manager/releases/download/v0.8.1/LeagueDesk-0.8.1-Windows-x64.zip) · [Notes de version](https://github.com/Neruaka/LOL-account-Manager/releases/tag/v0.8.1) · [Sélecteur](images/picker-art.png) · [Personnalisation](images/edit.png) · [Paramètres](images/settings081.png)
+[Télécharger pour Windows x64](https://github.com/Neruaka/LOL-account-Manager/releases/download/v0.8.2/LeagueDesk-0.8.2-Windows-x64.zip) · [Notes de version](https://github.com/Neruaka/LOL-account-Manager/releases/tag/v0.8.2) · [Sélecteur](images/picker-art.png) · [Personnalisation](images/edit.png) · [Paramètres](images/settings081.png)
 
 ![Tableau de bord avec quatre profils fictifs](images/art.png)
 
@@ -22,6 +22,14 @@ Les profils, rangs et résultats illustrés sont fictifs.
 2. Pour récupérer tes anciens comptes, utilise **Importer mes anciens comptes** avant d’ajouter un profil. Sinon, clique sur **Ajouter un compte** et indique séparément le nom de jeu, le tag et le serveur. Les identifiants de connexion et la clé API sont facultatifs.
 3. Lance **Play League.exe** et choisis un profil à la souris ou avec les touches **1 à 9**. Le raccourci de l’application permet de choisir avant le lancement. Si tu ouvres League directement, la détection peut intervenir après la connexion.
 4. Si le client est introuvable, ouvre **Paramètres** et renseigne le chemin complet vers `RiotClientServices.exe`. Le bouton **Quitter** ferme complètement le gestionnaire. La croix laisse l’application active dans la zone de notification.
+
+## Sélecteur par champion
+
+Dans **Play League → Par champion**, tape un nom complet ou choisis une suggestion. Sélectionne tout l’historique ou les 7, 30 ou 90 derniers jours. Le minimum de parties vaut 10 par défaut. Les comptes sous ce seuil restent sélectionnables après les profils classés.
+
+Le taux de victoire départage les profils, puis le nombre de parties. Avec Evelynn, 30 victoires en 50 parties passent devant une seule victoire en une partie au seuil de 10. Compare le KDA et la dernière date connue, puis choisis explicitement le profil avec Entrée ou la souris. **Par profil** rétablit la recherche habituelle.
+
+![Exemple sur données fictives](images/v082.png)
 
 ## Progression
 

@@ -27,6 +27,8 @@ League Desk est un gestionnaire Windows x64 de profils League of Legends personn
 
 **0.8.1 · Fiabilité** — Voir le [bilan local](docs/plan-v0.8.1.md) et la [feuille de route](docs/feuille-de-route.md). La série 0.8.1 à 0.8.5 a été validée. La 0.9.x reste à confirmer. Le bilan et les attentes après partie restent en mémoire. Utiliser **Paramètres → Vérifier le formulaire** pour le diagnostic sans saisie. Avec Riot Client Electron installé, le test facultatif `cargo test --locked --release installed_electron_client_is_recognized -- --ignored` vérifie uniquement le fichier signé. Le propriétaire a confirmé la saisie des deux champs. Le clic sur Jouer reste manuel. Le suivi réel reste à vérifier.
 
+**0.8.2 · Sélecteur par champion** — Dans `picker.rs` et `stats.rs`, garder les faibles volumes visibles après le classement et appliquer les raccourcis à l’ordre affiché.
+
 ## Carte du code dans `native/src/`
 
 | Fichiers | Responsabilité |
